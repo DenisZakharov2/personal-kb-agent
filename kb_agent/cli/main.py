@@ -4,6 +4,9 @@
   kb-agent --version               — версия
   kb-agent interview init|status|import-core|periodic — профиль и импорт ядра
   kb-agent process run|digest|status                 — конвейер наполнения
+  kb-agent digest --period daily|weekly|all          — дайджест заметок за период (P1-A)
+  kb-agent moc                                       — карта контента всех заметок (P1-A)
+  kb-agent reindex-embeddings                        — переиндексация эмбеддингов (P2-C)
   kb-agent ask "<вопрос>"          — ответ со ссылками на заметки
   kb-agent search "<запрос>"       — поиск заметок (список)
   kb-agent insights                — инсайты и связи между заметками

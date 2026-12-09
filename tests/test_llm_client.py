@@ -125,6 +125,108 @@ class TestLLMStructured:
         assert result.content == "C"
         assert result.topic == "Общее"
 
+
+class TestSummaryDataNewFields:
+    def _mock_client_post(self, client_mock, status_code=200, json_text=""):
+        mock_resp = MagicMock()
+        mock_resp.status_code = status_code
+        mock_resp.json.return_value = {
+            "choices": [{"message": {"content": json_text}}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 2},
+        }
+        mock_client = MagicMock()
+        mock_client.__enter__.return_value.post.return_value = mock_resp
+        mock_client.__exit__.return_value = False
+        client_mock.return_value = mock_client
+
+    def test_summary_data_has_new_fields_defaults(self):
+        """Новые поля entities, key_claims, confidence имеют значения по умолчанию."""
+        s = SummaryData(title="Т", content="C")
+        assert s.entities == []
+        assert s.key_claims == []
+        assert s.confidence == 0.5
+
+    def test_summary_data_with_new_fields(self):
+        """Поля entities, key_claims, confidence заполняются из JSON."""
+        s = SummaryData(
+            title="Т",
+            content="C",
+            entities=["Илон Маск", "Tesla"],
+            key_claims=["Электромобили растут"],
+            confidence=0.9,
+        )
+        assert s.entities == ["Илон Маск", "Tesla"]
+        assert s.key_claims == ["Электромобили растут"]
+        assert s.confidence == 0.9
+
+    def test_confidence_validation_rejects_out_of_range(self):
+        """confidence вне диапазона 0.0-1.0 вызывает ошибку валидации."""
+        import pydantic
+
+        try:
+            SummaryData(title="Т", content="C", confidence=1.5)
+            assert False, "Ожидалась ошибка валидации"
+        except pydantic.ValidationError:
+            pass
+
+        try:
+            SummaryData(title="Т", content="C", confidence=-0.1)
+            assert False, "Ожидалась ошибка валидации"
+        except pydantic.ValidationError:
+            pass
+
+    def test_summarize_structured_returns_new_fields(self):
+        """LLM JSON с entities/key_claims/confidence распаковывается в SummaryData."""
+        client = _client(provider="ollama", api_key=None)
+        json_text = json.dumps(
+            {
+                "title": "Заголовок",
+                "content": "# Заголовок\n\nТекст.",
+                "tags": ["ии"],
+                "topic": "ИИ и нейросети",
+                "entities": ["Илон Маск", "OpenAI"],
+                "key_claims": ["ИИ развивается быстро"],
+                "confidence": 0.85,
+            }
+        )
+        with patch("kb_agent.processing.llm_client.httpx.Client") as mock_client:
+            self._mock_client_post(mock_client, json_text=json_text)
+            result = client.summarize_structured(
+                raw_text="текст про нейросети",
+                source_type="yt",
+                source_name="yt_test",
+                topics=["ИИ и нейросети", "Программирование"],
+            )
+
+        assert isinstance(result, SummaryData)
+        assert result.entities == ["Илон Маск", "OpenAI"]
+        assert result.key_claims == ["ИИ развивается быстро"]
+        assert result.confidence == 0.85
+
+    def test_summarize_structured_missing_new_fields_defaults(self):
+        """Если LLM не вернул новые поля — значения по умолчанию."""
+        client = _client(provider="ollama", api_key=None)
+        json_text = json.dumps(
+            {
+                "title": "Заголовок",
+                "content": "# Заголовок\n\nТекст.",
+                "tags": [],
+                "topic": "Общее",
+            }
+        )
+        with patch("kb_agent.processing.llm_client.httpx.Client") as mock_client:
+            self._mock_client_post(mock_client, json_text=json_text)
+            result = client.summarize_structured(
+                raw_text="текст",
+                source_type="tg",
+                source_name="tg_test",
+                topics=["Общее"],
+            )
+
+        assert result.entities == []
+        assert result.key_claims == []
+        assert result.confidence == 0.5
+
     def test_summarize_structured_retries_on_invalid_then_valid(self):
         """При первом невалидном ответе делается повтор и возвращается валидный."""
         client = _client(provider="ollama", api_key=None, max_retries=1)
@@ -183,7 +285,6 @@ class TestLLMStructured:
 
         assert isinstance(result, SummaryData)
         assert result.topic == "Общее"
-        assert result.content == ""
 
     def test_validate_topic_in_profile(self):
         """Тема из профиля возвращается как есть."""

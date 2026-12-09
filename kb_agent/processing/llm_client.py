@@ -38,6 +38,20 @@ class SummaryData(BaseModel):
     content: str = Field(default="", description="Полный текст заметки в формате Markdown")
     tags: list[str] = Field(default_factory=list, description="Теги (до 10)")
     topic: str = Field(default="Общее", description="Одна из тем профиля пользователя")
+    entities: list[str] = Field(
+        default_factory=list,
+        description="Найдённые сущности (люди, организации, места, концепты)",
+    )
+    key_claims: list[str] = Field(
+        default_factory=list,
+        description="Ключевые утверждения и факты из текста",
+    )
+    confidence: float = Field(
+        default=0.5,
+        description="Уверенность модели в точности суммаризации (0.0-1.0)",
+        ge=0.0,
+        le=1.0,
+    )
 
 
 _JSON_BLOCK_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL | re.IGNORECASE)
@@ -488,6 +502,9 @@ class LLMClient:
                 "Обязательные поля: title (краткий заголовок), content (полный текст "
                 "заметки в формате Markdown), tags (список тегов, массив строк), "
                 f"topic (одна из допустимых тем{topics_hint}).\n"
+                "Опциональные поля: entities (список найденных сущностей — люди, "
+                "организации, места, концепты), key_claims (ключевые утверждения и "
+                "факты), confidence (ваша уверенность в точности суммаризации, 0.0-1.0).\n"
                 "Не придумывайте фактов, которых нет в тексте. "
                 "Если информации мало — честно укажите это в контенте."
             )
