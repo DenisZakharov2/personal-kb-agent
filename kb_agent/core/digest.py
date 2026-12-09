@@ -107,7 +107,7 @@ def build_digest(
     notes_md = _notes_to_markdown(notes)
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
-    user_prompt = f"""Период: {period} ({date_from or 'все время'} — {date_to or 'все время'}).
+    user_prompt = f"""Период: {period} ({date_from or "все время"} — {date_to or "все время"}).
 Всего заметок: {len(notes)}.
 
 Заметки:

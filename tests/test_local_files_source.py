@@ -137,12 +137,14 @@ class TestLocalFilesPdfDocx:
 class TestLocalFilesWatch:
     def test_watch_function_exists(self):
         from kb_agent.sources.local_files import watch_local_files_source
+
         assert callable(watch_local_files_source)
 
 
 class TestLocalFilesDocxImport:
     def test_docx_import_available(self):
         from docx import Document as DocxDocument
+
         doc = DocxDocument()
         doc.add_paragraph("проверка")
         assert len(doc.paragraphs) >= 1
@@ -151,6 +153,7 @@ class TestLocalFilesDocxImport:
 class TestLocalFilesFitzImport:
     def test_fitz_import_available(self):
         import fitz
+
         doc = fitz.open()
         page = doc.new_page()
         page.insert_text((50, 50), "тест")
