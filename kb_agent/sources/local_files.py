@@ -13,7 +13,7 @@ import hashlib
 import time
 from pathlib import Path
 
-import fitz  # PyMuPDF
+import fitz  # type: ignore[import-untyped]  # PyMuPDF — нет типов, используем как есть
 from docx import Document as DocxDocument
 
 from kb_agent.storage.state import StateManager
