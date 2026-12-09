@@ -183,12 +183,76 @@ class KnowledgeUpdater:
 
         return report
 
+    def suggest_merges(self, limit: int = 10) -> list[dict]:
+        """Предложения по слиянию: пары с общими тегами/темой и похожими заголовками.
+
+        Шире check_duplicates: достаточно одного общего тега или общей темы
+        при жаккаровой схожести заголовков ≥ 0.5. Результат — кандидаты на
+        ручное слияние через `kb-agent merge`.
+        """
+        conn = self.state.connect()
+        rows = conn.execute(
+            """
+            SELECT note_id, title, tags, topic FROM notes
+            WHERE COALESCE(is_archived, 0) = 0
+            ORDER BY note_id ASC
+            LIMIT ?
+            """,
+            (MAX_PAIRS_SCANNED,),
+        ).fetchall()
+        suggestions: list[dict] = []
+        for index, first in enumerate(rows):
+            first_tags = {
+                t.strip().lower() for t in str(first["tags"] or "").split(",") if t.strip()
+            }
+            for second in rows[index + 1 :]:
+                if len(suggestions) >= limit:
+                    return suggestions
+                second_tags = {
+                    t.strip().lower() for t in str(second["tags"] or "").split(",") if t.strip()
+                }
+                shared_tags = first_tags & second_tags
+                same_topic = bool(first["topic"]) and first["topic"] == second["topic"]
+                if not shared_tags and not same_topic:
+                    continue
+                score = title_similarity(first["title"], second["title"])
+                if score < 0.5:
+                    continue
+                reasons = []
+                if shared_tags:
+                    reasons.append(f"общие теги: {', '.join(sorted(shared_tags))}")
+                if same_topic:
+                    reasons.append(f"общая тема: {first['topic']}")
+                reasons.append(f"схожесть заголовков {score:.0%}")
+                suggestions.append(
+                    {
+                        "note_id_1": first["note_id"],
+                        "title_1": first["title"] or "Без названия",
+                        "note_id_2": second["note_id"],
+                        "title_2": second["title"] or "Без названия",
+                        "similarity": round(score, 4),
+                        "reason": "; ".join(reasons),
+                    }
+                )
+        suggestions.sort(key=lambda s: -s["similarity"])
+        return suggestions[:limit]
+
     def check_conflicts(self) -> UpdateReport:
-        """Ищет противоречия между заметками (заглушка для будущего семантического анализа)."""
+        """Противоречия ищет kb-agent detect-contradictions (LLM, пишет note_links)."""
         report = UpdateReport()
-        report.conflicts.append(
-            "Семантический поиск противоречий будет доступен в следующей версии."
-        )
+        conn = self.state.connect()
+        count_row = conn.execute(
+            "SELECT COUNT(*) AS n FROM note_links WHERE link_type = 'contradicts'"
+        ).fetchone()
+        found = int(count_row["n"]) if count_row else 0
+        if found:
+            report.conflicts.append(
+                f"Найдено противоречий в note_links: {found}. Подробности: kb-agent insights."
+            )
+        else:
+            report.conflicts.append(
+                "Противоречий не зафиксировано. Запустите: kb-agent detect-contradictions"
+            )
         return report
 
     def merge_notes(self, keep_note_id: str, drop_note_id: str) -> dict:

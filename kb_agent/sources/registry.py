@@ -12,6 +12,7 @@ import hashlib
 import os
 import re
 import shutil
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,7 +26,56 @@ from kb_agent.utils.logger import setup_logger
 logger = setup_logger("kb_agent.sources.registry")
 
 # Допустимые типы источников и паттерны их URL (P2-13).
-SOURCE_TYPES = ("telegram", "youtube", "rss", "local_files")
+SOURCE_TYPES = ("telegram", "youtube", "rss", "local_files", "web")
+
+# --- Плагины источников (P3): entry points группы kb_agent.sources ---
+# Плагин — callable collect(state, source_id=..., url=..., limit=...) -> dict
+# либо dict {"collect": callable}. Обнаружение ленивое и кэшируется.
+PLUGIN_ENTRY_POINT_GROUP = "kb_agent.sources"
+PLUGIN_COLLECTORS: dict[str, Callable] = {}
+_plugins_discovered = False
+
+
+def register_source_plugin(name: str, collect: Callable) -> None:
+    """Регистрирует сторонний сборщик под именем типа источника."""
+    if name in SOURCE_TYPES:
+        raise ValueError(f"Тип источника {name!r} зарезервирован встроенным сборщиком")
+    if not callable(collect):
+        raise TypeError("Плагин источника должен быть callable")
+    PLUGIN_COLLECTORS[name] = collect
+
+
+def discover_source_plugins(force: bool = False) -> dict[str, Callable]:
+    """Обнаруживает плагины через entry points (один раз, с кэшем)."""
+    global _plugins_discovered
+    if _plugins_discovered and not force:
+        return dict(PLUGIN_COLLECTORS)
+    _plugins_discovered = True
+    try:
+        from importlib import metadata as _metadata
+
+        entries = _metadata.entry_points(group=PLUGIN_ENTRY_POINT_GROUP)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Не удалось прочитать entry points источников: %s", exc)
+        return dict(PLUGIN_COLLECTORS)
+    for entry in entries or []:
+        try:
+            loaded = entry.load()
+            collect = loaded.get("collect") if isinstance(loaded, dict) else loaded
+            if not callable(collect):
+                logger.warning("Плагин %s не даёт callable collect — пропущен", entry.name)
+                continue
+            register_source_plugin(entry.name, collect)
+            logger.info("Зарегистрирован плагин источника: %s", entry.name)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Плагин источника %s не загрузился: %s", entry.name, exc)
+    return dict(PLUGIN_COLLECTORS)
+
+
+def known_source_types() -> tuple[str, ...]:
+    """Встроенные типы + типы плагинов."""
+    return (*SOURCE_TYPES, *sorted(discover_source_plugins()))
+
 
 # Поддерживает: https://t.me/s/channel, https://t.me/channel, @channel, channel
 _TELEGRAM_URL_RE = re.compile(
@@ -45,9 +95,10 @@ def normalize_source(
     Возвращает (source_id, url, source_type). source_id генерируется из URL,
     если не передан явно. Выбрасывает ValueError при некорректном типе или URL.
     """
-    if source_type not in SOURCE_TYPES:
+    if source_type not in known_source_types():
         raise ValueError(
-            f"Неподдерживаемый тип источника: {source_type}. Доступны: {', '.join(SOURCE_TYPES)}."
+            f"Неподдерживаемый тип источника: {source_type}. "
+            f"Доступны: {', '.join(known_source_types())}."
         )
 
     url = url.strip()
@@ -69,6 +120,23 @@ def normalize_source(
             )
         if not source_id:
             source_id = f"rss_{hashlib.sha256(url.encode()).hexdigest()[:12]}"
+        return source_id, url, source_type
+    if source_type == "web":
+        if not re.match(r"^https?://.+$", url):
+            raise ValueError(
+                f"Неправильный URL web-страницы: {url}. Ожидается http(s)://<хост>/<путь>."
+            )
+        if not source_id:
+            source_id = f"web_{hashlib.sha256(url.encode()).hexdigest()[:12]}"
+        return source_id, url, source_type
+    if source_type in PLUGIN_COLLECTORS:
+        # Плагинные типы: валидация URL — ответственность плагина при сборе;
+        # здесь требуем только непустую строку.
+        if not url:
+            raise ValueError(f"URL плагинного источника {source_type} не может быть пустым")
+        if not source_id:
+            slug = re.sub(r"[^A-Za-z0-9_]+", "_", source_type).strip("_").lower()
+            source_id = f"{slug}_{hashlib.sha256(url.encode()).hexdigest()[:12]}"
         return source_id, url, source_type
     if source_type == "local_files":
         # Путь к директории — не URL, валидируем только как непустую строку.

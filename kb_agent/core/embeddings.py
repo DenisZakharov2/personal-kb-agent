@@ -238,6 +238,9 @@ class EmbeddingEngine:
                     "file_path": r.get("file_path"),
                     "model": None,
                     "search_type": "fts",
+                    "entities": r.get("entities") or [],
+                    "key_claims": r.get("key_claims"),
+                    "confidence": r.get("confidence"),
                 }
             )
             seen.add(nid)
@@ -259,6 +262,9 @@ class EmbeddingEngine:
                     "file_path": r.get("file_path"),
                     "model": r.get("model"),
                     "search_type": "semantic",
+                    "entities": r.get("entities") or [],
+                    "key_claims": r.get("key_claims"),
+                    "confidence": r.get("confidence"),
                 }
             )
             seen.add(nid)

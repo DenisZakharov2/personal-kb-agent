@@ -7,7 +7,9 @@
 from __future__ import annotations
 
 import hashlib
+import random
 import re
+import time
 
 import httpx
 from bs4 import BeautifulSoup
@@ -49,18 +51,38 @@ def _clean_html(raw_html: str | None) -> str:
     return BeautifulSoup(raw_html, "html.parser").get_text(" ", strip=True)
 
 
+def _fetch_channel_html(url: str, channel: str, *, attempts: int = 3) -> str:
+    """GET страницы канала с экспоненциальным backoff при сетевых/5xx ошибках."""
+    last_error = ""
+    for attempt in range(max(1, attempts)):
+        try:
+            with httpx.Client(timeout=20) as client:
+                response = client.get(url, headers=HEADERS)
+            if response.status_code == 200:
+                return response.text
+            last_error = f"статус {response.status_code}"
+            if response.status_code not in (429, 500, 502, 503, 504):
+                break
+        except httpx.RequestError as exc:
+            last_error = str(exc)
+        if attempt + 1 < attempts:
+            delay = 0.5 * (2**attempt) + random.uniform(0, 0.5)
+            logger.warning(
+                "Telegram %s: запрос не удался (%s), повтор через %.1f с",
+                channel,
+                last_error,
+                delay,
+            )
+            time.sleep(delay)
+    raise RuntimeError(f"Не удалось открыть {channel} ({last_error})")
+
+
 def fetch_channel_posts(channel: str, limit: int) -> list[dict]:
     """Скачивает посты из публичного канала t.me/s/<channel>."""
     url = f"https://t.me/s/{channel}"
-    try:
-        with httpx.Client(timeout=20) as client:
-            r = client.get(url, headers=HEADERS)
-            if r.status_code != 200:
-                raise RuntimeError(f"Не удалось открыть {channel} (статус {r.status_code})")
-    except httpx.RequestError as e:
-        raise RuntimeError(f"Ошибка при запросе {channel}: {e}")
+    html = _fetch_channel_html(url, channel)
 
-    soup = BeautifulSoup(r.text, "html.parser")
+    soup = BeautifulSoup(html, "html.parser")
     # Сообщения на странице идут от старых к новым — берём последние limit
     messages = soup.select(".tgme_widget_message")
     if limit > 0:

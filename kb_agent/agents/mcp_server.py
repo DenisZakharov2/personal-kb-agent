@@ -34,8 +34,10 @@ from pydantic import BaseModel, Field, ValidationError
 
 from kb_agent import __version__
 from kb_agent.config import AppConfig, load_config
+from kb_agent.core.contradictions import ContradictionDetector
 from kb_agent.core.digest import build_digest, build_moc
 from kb_agent.core.embeddings import EmbeddingEngine
+from kb_agent.core.graph import graph_neighbors, write_graph_export
 from kb_agent.core.insights import InsightsEngine
 from kb_agent.core.search import SearchEngine
 from kb_agent.processing.llm_client import LLMClient
@@ -212,6 +214,11 @@ class SearchItem(BaseModel):
         default="",
         description="Объяснение релевантности (для семантического/гибридного поиска)",
     )
+    entities: list[str] = Field(
+        default_factory=list, description="Сущности заметки (структурированные факты)"
+    )
+    key_claims: list[str] = Field(default_factory=list, description="Ключевые утверждения заметки")
+    confidence: float | None = Field(default=None, description="Уверенность суммаризации (0.0-1.0)")
 
 
 class SearchOutput(BaseModel):
@@ -703,6 +710,70 @@ _LIST_TOOLS: list[Tool] = [
             "additionalProperties": False,
         },
     ),
+    _write_tool(
+        "kb_detect_contradictions",
+        "Найти противоречия между заметками темы (LLM сравнивает утверждения) и сохранить связи contradicts в note_links. Приватные заметки не проверяются.",
+        {
+            "type": "object",
+            "properties": {
+                "topic": {
+                    "type": "string",
+                    "description": "Тема для проверки (без параметра — все темы)",
+                },
+            },
+            "additionalProperties": False,
+        },
+    ),
+    _read_only_tool(
+        "kb_get_entity",
+        "Получить заметки, связанные с сущностью (имя из структурированных фактов).",
+        {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "description": "Имя сущности (например, OpenAI)",
+                },
+            },
+            "required": ["name"],
+            "additionalProperties": False,
+        },
+    ),
+    _read_only_tool(
+        "kb_graph_neighbors",
+        "Получить соседей заметки по графу знаний (связи note_links + общие сущности) до заданной глубины.",
+        {
+            "type": "object",
+            "properties": {
+                "note_id": {"type": "string", "description": "ID исходной заметки"},
+                "depth": {
+                    "type": "integer",
+                    "description": "Глубина обхода (1-3)",
+                    "default": 1,
+                    "minimum": 1,
+                    "maximum": 3,
+                },
+            },
+            "required": ["note_id"],
+            "additionalProperties": False,
+        },
+    ),
+    _write_tool(
+        "kb_export_graph",
+        "Экспортировать граф знаний в vault/Graph/ (json или obsidian Markdown с wikilinks). Возвращает путь к файлу.",
+        {
+            "type": "object",
+            "properties": {
+                "format": {
+                    "type": "string",
+                    "description": "Формат: json или obsidian",
+                    "default": "json",
+                    "enum": ["json", "obsidian"],
+                },
+            },
+            "additionalProperties": False,
+        },
+    ),
 ]
 
 
@@ -738,6 +809,22 @@ def _search_item_from_hit(hit: dict, relevance_reason: str) -> SearchItem:
     """
     tags_raw = hit.get("tags") or ""
     content = hit.get("content") or ""
+    entities_raw = hit.get("entities") or []
+    entities: list[str] = [
+        str(e.get("name")) if isinstance(e, dict) else str(e) for e in entities_raw
+    ]
+    claims_raw = hit.get("key_claims")
+    if isinstance(claims_raw, str):
+        import json as _json
+
+        try:
+            parsed_claims = _json.loads(claims_raw)
+            claims_raw = parsed_claims if isinstance(parsed_claims, list) else []
+        except ValueError:
+            claims_raw = []
+    key_claims = [str(c) for c in (claims_raw or [])]
+    conf_raw = hit.get("confidence")
+    confidence = float(conf_raw) if isinstance(conf_raw, (int, float)) else None
     return SearchItem(
         note_id=str(hit.get("note_id") or ""),
         title=hit.get("title") or "Без названия",
@@ -753,6 +840,9 @@ def _search_item_from_hit(hit: dict, relevance_reason: str) -> SearchItem:
         is_private=False,
         sensitivity="public",
         relevance_reason=relevance_reason,
+        entities=entities,
+        key_claims=key_claims,
+        confidence=confidence,
     )
 
 
@@ -846,6 +936,9 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
                         sensitivity="public",
                         # Превью содержимого (R-06)
                         content_preview=r.content[:500] if r.content else None,
+                        entities=list(getattr(r, "entities", []) or []),
+                        key_claims=list(getattr(r, "key_claims", []) or []),
+                        confidence=getattr(r, "confidence", None),
                     )
                 )
 
@@ -1486,6 +1579,73 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
             except Exception as exc:
                 logger.exception("Ошибка гибридного поиска")
                 return _error_result("internal_error", f"Ошибка гибридного поиска: {exc}")
+
+        elif name == "kb_detect_contradictions":
+            topic = arguments.get("topic") or None
+            try:
+                report = ContradictionDetector(state, llm).detect(
+                    topic=topic, include_private=False
+                )
+            except Exception as exc:
+                logger.exception("Ошибка детектора противоречий")
+                return _error_result("internal_error", f"Ошибка детектора противоречий: {exc}")
+            lines = [
+                f"Проверено заметок: {report['notes_checked']}",
+                f"Найдено противоречий: {len(report['contradictions'])}",
+                "",
+            ]
+            for item in report["contradictions"]:
+                lines.append(f"- {item['note_id_1']} ↔ {item['note_id_2']}: {item['reason']}")
+            return (
+                [TextContent(type="text", text="\n".join(lines))],
+                report,
+            )
+
+        elif name == "kb_get_entity":
+            entity_name = str(arguments.get("name") or "").strip()
+            if not entity_name:
+                return _error_result("invalid_argument", "Поле 'name' обязательно")
+            notes = state.get_notes_by_entity(entity_name)
+            lines = [f"## Сущность: {entity_name}", f"Заметок: {len(notes)}", ""]
+            for note in notes:
+                lines.append(f"- [{note['note_id']}] {note.get('title') or 'Без названия'}")
+            return (
+                [TextContent(type="text", text="\n".join(lines))],
+                {"entity": entity_name, "notes": notes},
+            )
+
+        elif name == "kb_graph_neighbors":
+            target_note_id = str(arguments.get("note_id") or "").strip()
+            if not target_note_id:
+                return _error_result("invalid_argument", "Поле 'note_id' обязательно")
+            if state.get_note(target_note_id) is None:
+                return _error_result("not_found", f"Заметка с ID {target_note_id} не найдена")
+            depth = int(arguments.get("depth", 1) or 1)
+            neighbors = graph_neighbors(state, target_note_id, depth=depth)
+            lines = [
+                f"## Соседи заметки {target_note_id}: {len(neighbors)}",
+                "",
+            ]
+            for neighbor in neighbors:
+                lines.append(
+                    f"- [{neighbor['note_id']}] {neighbor['title']} "
+                    f"({neighbor['relation']}, глубина {neighbor['depth']})"
+                )
+            return (
+                [TextContent(type="text", text="\n".join(lines))],
+                {"note_id": target_note_id, "neighbors": neighbors},
+            )
+
+        elif name == "kb_export_graph":
+            output_format = str(arguments.get("format") or "json")
+            if output_format not in ("json", "obsidian"):
+                return _error_result("invalid_argument", f"Неизвестный формат: {output_format}")
+            try:
+                graph_path = write_graph_export(state, config.vault_dir, output_format)
+            except Exception as exc:
+                logger.exception("Ошибка экспорта графа")
+                return _error_result("internal_error", f"Ошибка экспорта графа: {exc}")
+            return _ok_text(f"Граф экспортирован ({output_format}): {graph_path}")
 
         else:
             return _error_result("unknown_tool", f"Неизвестный инструмент: {name}")

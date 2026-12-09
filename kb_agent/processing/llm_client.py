@@ -12,9 +12,11 @@ Anthropic (через совместимый прокси), Ollama и др.
 from __future__ import annotations
 
 import json
+import os
 import random
 import re
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 import httpx
@@ -95,6 +97,22 @@ class LLMResponse:
     error: str | None = None
 
 
+def _probe_local_ollama_model() -> str | None:
+    """Первая доступная модель локального Ollama или None (P3 local-only)."""
+    try:
+        with httpx.Client(timeout=0.5, trust_env=False) as client:
+            response = client.get("http://localhost:11434/api/tags")
+            if response.status_code != 200:
+                return None
+            models = response.json().get("models") or []
+            if models:
+                name = models[0].get("name")
+                return str(name) if name else None
+    except Exception:  # noqa: BLE001 - проба не должна ломать создание клиента
+        return None
+    return None
+
+
 class LLMClient:
     """Клиент к любому OpenAI-совместимому API."""
 
@@ -132,9 +150,24 @@ class LLMClient:
         self.redactor = Redactor.from_config(config)
         self.is_local = is_local_provider(self.provider, self.base_url)
 
-        # Локальные провайдеры (Ollama и т.п.) не требуют API-ключа
+        # Local-only by default (P3): без API-ключа пробуем локальный Ollama;
+        # отключается KB_DISABLE_AUTO_OLLAMA=1. Локальные провайдеры ключа не требуют.
         if not self.api_key and self.provider not in ("ollama", "local", "custom"):
-            logger.warning("API ключ LLM не задан (KB_OPENAI_API_KEY)")
+            if not os.environ.get("KB_DISABLE_AUTO_OLLAMA"):
+                local_model = _probe_local_ollama_model()
+                if local_model:
+                    logger.info(
+                        "API ключ не задан: переключаюсь на локальный Ollama (модель %s)",
+                        local_model,
+                    )
+                    self.provider = "ollama"
+                    self.base_url = "http://localhost:11434/v1"
+                    self.model = local_model
+                    self.is_local = True
+                else:
+                    logger.warning("API ключ LLM не задан (KB_OPENAI_API_KEY)")
+            else:
+                logger.warning("API ключ LLM не задан (KB_OPENAI_API_KEY)")
 
         if self.local_processing_mode and not self.is_local:
             logger.error(
@@ -396,6 +429,116 @@ class LLMClient:
         )
         return self.last_response
 
+    def complete_stream(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        model: str | None = None,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+    ) -> Iterator[str]:
+        """Потоковый запрос к LLM: yield-ит кусочки текста ответа (SSE).
+
+        Политика приватности и проверка ключа — как в complete(); при
+        запрете/ошибке генератор пуст, причина — в self.last_response.error.
+        """
+        model = model or self.model
+        temperature = temperature if temperature is not None else self.temperature
+        max_tokens = max_tokens or self.max_tokens
+        policy_error = self.privacy_policy_error()
+        if policy_error:
+            self.last_response = LLMResponse(
+                text="",
+                model=model,
+                prompt_tokens=0,
+                completion_tokens=0,
+                latency_ms=0.0,
+                error=policy_error,
+            )
+            return
+        if not self.api_key and self.provider not in ("ollama", "local", "custom"):
+            self.last_response = LLMResponse(
+                text="",
+                model=model,
+                prompt_tokens=0,
+                completion_tokens=0,
+                latency_ms=0.0,
+                error="API ключ LLM не задан",
+            )
+            return
+        if self.circuit_open:
+            self.last_response = LLMResponse(
+                text="",
+                model=model,
+                prompt_tokens=0,
+                completion_tokens=0,
+                latency_ms=0.0,
+                error="LLM circuit breaker открыт",
+            )
+            return
+        payload = {
+            "model": model,
+            "messages": self._prepare_messages(messages),
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "stream": True,
+        }
+        url = f"{self.base_url}/chat/completions"
+        parts: list[str] = []
+        start = time.time()
+        try:
+            with (
+                httpx.Client(timeout=self.timeout, trust_env=False) as client,
+                client.stream("POST", url, headers=self._headers(), json=payload) as resp,
+            ):
+                if resp.status_code != 200:
+                    body = resp.read().decode("utf-8", errors="replace")[:200]
+                    self._record_failure()
+                    self.last_response = LLMResponse(
+                        text="",
+                        model=model,
+                        prompt_tokens=0,
+                        completion_tokens=0,
+                        latency_ms=(time.time() - start) * 1000,
+                        error=f"HTTP {resp.status_code}: {body}",
+                    )
+                    return
+                for line in resp.iter_lines():
+                    if not line or not line.startswith("data:"):
+                        continue
+                    data_text = line[5:].strip()
+                    if data_text == "[DONE]":
+                        break
+                    try:
+                        chunk_json = json.loads(data_text)
+                        delta = (
+                            chunk_json.get("choices", [{}])[0].get("delta", {}).get("content", "")
+                        )
+                    except (ValueError, IndexError, AttributeError):
+                        continue
+                    if delta:
+                        parts.append(str(delta))
+                        yield str(delta)
+        except httpx.HTTPError as exc:
+            self._record_failure()
+            self.last_response = LLMResponse(
+                text="".join(parts),
+                model=model,
+                prompt_tokens=0,
+                completion_tokens=0,
+                latency_ms=(time.time() - start) * 1000,
+                error=str(exc),
+            )
+            return
+        self._record_success()
+        self.last_response = LLMResponse(
+            text="".join(parts),
+            model=model,
+            prompt_tokens=0,
+            completion_tokens=0,
+            latency_ms=(time.time() - start) * 1000,
+        )
+
     def summarize(
         self,
         raw_text: str,
@@ -508,8 +651,17 @@ class LLMClient:
                 "Не придумывайте фактов, которых нет в тексте. "
                 "Если информации мало — честно укажите это в контенте."
             )
+        from kb_agent.utils.language import detect_language
+
+        detected_language = detect_language(raw_text)
+        language_hint = (
+            f"\nЯзык исходного текста: {detected_language}. "
+            "Создавайте title и content заметки на языке источника."
+            if detected_language != "unknown"
+            else ""
+        )
         user_prompt = (
-            f"Источник: {source_type} ({source_name})\n\n"
+            f"Источник: {source_type} ({source_name}){language_hint}\n\n"
             f"Текст:\n{raw_text}\n\n"
             "Верните только JSON по схеме выше."
         )

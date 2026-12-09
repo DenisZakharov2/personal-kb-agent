@@ -158,6 +158,10 @@ class AppConfig(BaseModel):
     prompts_dir: Path | None = Field(
         default=None, description="Каталог с пользовательскими промптами (опционально)"
     )
+    templates_dir: Path | None = Field(
+        default=None,
+        description="Каталог шаблонов заметок по типам источников (по умолчанию config/templates)",
+    )
 
     # LLM
     llm_provider: str = Field(
@@ -250,6 +254,14 @@ class AppConfig(BaseModel):
         if self.prompts_dir is not None and not self.prompts_dir.is_absolute():
             self.prompts_dir = (path_base / self.prompts_dir).resolve()
 
+        # templates_dir: по умолчанию config/templates в корне проекта (dev),
+        # относительный путь раскрывается относительно path_base.
+        if self.templates_dir is None:
+            default_templates = path_base / "config" / "templates"
+            self.templates_dir = default_templates if default_templates.is_dir() else None
+        elif not self.templates_dir.is_absolute():
+            self.templates_dir = (path_base / self.templates_dir).resolve()
+
         return self
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
@@ -328,6 +340,7 @@ def load_config(env_file: str | None = None) -> AppConfig:
         "KB_PROFILE_PATH": "profile_path",
         "KB_LOG_PATH": "log_path",
         "KB_PROMPTS_DIR": "prompts_dir",
+        "KB_TEMPLATES_DIR": "templates_dir",
         "KB_LLM_PROVIDER": "llm_provider",
         "KB_OPENAI_API_KEY": "openai_api_key",
         "KB_OPENAI_BASE_URL": "openai_base_url",

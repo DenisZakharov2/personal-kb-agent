@@ -98,6 +98,60 @@ class VaultManager:
                 return path
         return None
 
+    def _render_body(
+        self,
+        *,
+        source_type: str,
+        title: str,
+        content: str,
+        tags: str,
+        topic: str,
+        source_id: str,
+        canonical_url: str,
+        note_id: str,
+        received_at: str,
+    ) -> str:
+        """Тело заметки: smart template по source_type или формат по умолчанию.
+
+        Шаблон ищется в ``templates_dir/<source_type>.md`` (config/templates);
+        плейсхолдеры: {title}, {content}, {tags}, {topic}, {source_id},
+        {source_type}, {canonical_url}, {note_id}, {date}. Неизвестные
+        плейсхолдеры заменяются пустой строкой. Без шаблона — прежний формат.
+        """
+        default_body = f"# {title}\n\n{content}"
+        templates_dir = getattr(self.config, "templates_dir", None)
+        if templates_dir is None:
+            return default_body
+        template_path = Path(templates_dir) / f"{source_type}.md"
+        if not template_path.exists():
+            return default_body
+        try:
+            template = template_path.read_text(encoding="utf-8")
+        except OSError as exc:
+            logger.warning("Не удалось прочитать шаблон %s: %s", template_path, exc)
+            return default_body
+        from collections import defaultdict
+
+        context: dict[str, str] = defaultdict(str)
+        context.update(
+            {
+                "title": title,
+                "content": content,
+                "tags": tags,
+                "topic": topic,
+                "source_id": source_id,
+                "source_type": source_type,
+                "canonical_url": canonical_url,
+                "note_id": note_id,
+                "date": received_at[:10],
+            }
+        )
+        try:
+            return template.format_map(context).rstrip("\n")
+        except (ValueError, IndexError) as exc:
+            logger.warning("Некорректный шаблон %s: %s", template_path, exc)
+            return default_body
+
     def write_note(
         self,
         *,
@@ -114,6 +168,9 @@ class VaultManager:
         content: str,
         previous_note_id: str | None = None,
         archived: bool = False,
+        entities: list[str] | None = None,
+        key_claims: list[str] | None = None,
+        confidence: float | None = None,
     ) -> Path:
         """Создаёт или обновляет .md файл с YAML frontmatter.
 
@@ -145,7 +202,7 @@ class VaultManager:
                 file_name = f"{received_at[:10]}_{slugify(title)}_{note_id[:8]}.md"
                 file_path = folder / file_name
 
-        frontmatter = {
+        frontmatter: dict[str, object] = {
             "source": source_type,
             "source_id": source_id,
             "external_id": external_id,
@@ -161,6 +218,12 @@ class VaultManager:
             "tags": tags.split(",") if tags else [],
             "topic": topic,
         }
+        if entities:
+            frontmatter["entities"] = [str(e) for e in entities]
+        if key_claims:
+            frontmatter["key_claims"] = [str(c) for c in key_claims]
+        if confidence is not None:
+            frontmatter["confidence"] = confidence
 
         # YAML собираем через safe_dump: значения экранируются корректно
         # (заголовок с «: », кавычками и т. п. больше не ломает frontmatter).
@@ -171,9 +234,18 @@ class VaultManager:
             default_flow_style=False,
         ).strip()
         lines: list[str] = ["---", frontmatter_text, "---", ""]
-        lines.append(f"# {title}")
-        lines.append("")
-        lines.append(content)
+        body = self._render_body(
+            source_type=source_type,
+            title=title,
+            content=content,
+            tags=tags,
+            topic=topic,
+            source_id=source_id,
+            canonical_url=canonical_url,
+            note_id=note_id,
+            received_at=received_at,
+        )
+        lines.append(body)
         lines.append("")
 
         # Атомарная запись через atomic_write_text (utf-8, backup)

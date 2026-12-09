@@ -374,6 +374,9 @@ class Pipeline:
                     tags=",".join(tags),
                     topic=topic,
                     content=content,
+                    entities=list(summary.entities),
+                    key_claims=list(summary.key_claims),
+                    confidence=summary.confidence,
                 )
 
                 # Сохраняем note_id в очереди для идемпотентного повтора
@@ -412,6 +415,14 @@ class Pipeline:
                     file_path=str(file_path),
                     content_hash=content_hash,
                     revision=revision,
+                )
+                # Структурированные факты (P2-D/P3): сущности в граф, claims
+                # и confidence — в notes для поиска и MCP.
+                self.state.save_note_facts(
+                    note_id,
+                    entities=list(summary.entities),
+                    key_claims=list(summary.key_claims),
+                    confidence=summary.confidence,
                 )
 
                 # Исходное содержимое хранится отдельно от суммаризации,

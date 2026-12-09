@@ -20,8 +20,15 @@
 - **Semantic/Hybrid Search:** таблица `note_embeddings`, `kb-agent reindex-embeddings`,
   MCP-инструменты `kb_semantic_search` / `kb_hybrid_search`; модель
   `intfloat/multilingual-e5-small` через extra `semantic` (sentence-transformers)
+- **P3 — качество знаний и UX:** детектор противоречий (`kb-agent detect-contradictions`,
+  связи `contradicts` в `note_links`, MCP `kb_detect_contradictions`), feedback-weighted
+  retrieval в поиске, smart templates заметок по типам источников (`config/templates/`),
+  экспорт графа знаний (`kb-agent export-graph`, MCP `kb_export_graph`), инструменты
+  `kb_get_entity` / `kb_graph_neighbors`, `kb-agent ask --stream/--with-sources` с
+  обязательными цитатами `[[note_id]]`, определение языка источника при суммаризации
 - **Структурированные факты в суммаризации:** `SummaryData.entities`, `key_claims`,
-  `confidence` (валидация 0.0–1.0)
+  `confidence` (валидация 0.0–1.0); сохраняются в таблицы `entities`/`note_entities`,
+  колонки `notes.key_claims/confidence`, frontmatter заметки и выдачу поиска/MCP
 - Структурированный вывод MCP: `kb_semantic_search` / `kb_hybrid_search` возвращают
   SearchOutput с полем `relevance_reason`, `kb_recall` дополнен JSON-блоком фактов
 
@@ -30,6 +37,11 @@
 - Миграция `published_at` в `raw_queue` для RSS
 - Приватность семантического поиска: `kb_semantic_search` / `kb_hybrid_search` больше
   не выдают приватные заметки внешнему агенту (`include_private=False`, как в `kb_search`)
+- Миграция источников: снят устаревший CHECK `source_type IN ('telegram','youtube')` —
+  источники rss/local_files/web и плагинов теперь корректно добавляются в SQLite
+- Web-источник (`sources/web.py`): основной текст страницы по URL (httpx + BeautifulSoup);
+  без API-ключа LLM клиент автоматически переключается на локальный Ollama, если он доступен
+  (отключается `KB_DISABLE_AUTO_OLLAMA=1`); Telegram-сбор с экспоненциальным backoff
 
 ### Изменено
 - Документация (README, SKILL.md) обновлена под новые источники и инструменты памяти
