@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -24,7 +25,7 @@ from kb_agent.utils.logger import setup_logger
 logger = setup_logger("kb_agent.sources.registry")
 
 # Допустимые типы источников и паттерны их URL (P2-13).
-SOURCE_TYPES = ("telegram", "youtube")
+SOURCE_TYPES = ("telegram", "youtube", "rss", "local_files")
 
 # Поддерживает: https://t.me/s/channel, https://t.me/channel, @channel, channel
 _TELEGRAM_URL_RE = re.compile(
@@ -33,6 +34,7 @@ _TELEGRAM_URL_RE = re.compile(
 _YOUTUBE_URL_RE = re.compile(
     r"^https?://(?:www\.)?youtube\.com/(?:@[A-Za-z0-9_.]+|c/[A-Za-z0-9_-]+|channel/[A-Za-z0-9_-]+)/?$"
 )
+_RSS_URL_RE = re.compile(r"^https?://.+$")
 
 
 def normalize_source(
@@ -60,17 +62,33 @@ def normalize_source(
         canonical_url = f"https://t.me/s/{channel_slug}"
         resolved_id = source_id or f"tg_{channel_slug}"
         return resolved_id, canonical_url, source_type
-    else:  # youtube
-        if not _YOUTUBE_URL_RE.match(url):
+    if source_type == "rss":
+        if not _RSS_URL_RE.match(url):
             raise ValueError(
-                f"Неправильный URL YouTube-канала: {url}. "
-                f"Ожидается https://youtube.com/@<handle> или https://youtube.com/c/<канал>."
+                f"Неправильный URL RSS-фида: {url}. "
+                "Ожидается http(s)://<хост>/<путь>."
             )
-
         if not source_id:
-            channel = url.rstrip("/").split("/")[-1].replace("@", "")
-            source_id = f"yt_{channel}"
+            source_id = f"rss_{hashlib.sha256(url.encode()).hexdigest()[:12]}"
         return source_id, url, source_type
+    if source_type == "local_files":
+        # Путь к директории — не URL, валидируем только как непустую строку.
+        if not url or not url.strip():
+            raise ValueError("Путь к директории локальных файлов не может быть пустым")
+        if not source_id:
+            source_id = f"local_{hashlib.sha256(url.encode()).hexdigest()[:12]}"
+        return source_id, url.strip(), source_type
+    # youtube
+    if not _YOUTUBE_URL_RE.match(url):
+        raise ValueError(
+            f"Неправильный URL YouTube-канала: {url}. "
+            f"Ожидается https://youtube.com/@<handle> или https://youtube.com/c/<канал>."
+        )
+
+    if not source_id:
+        channel = url.rstrip("/").split("/")[-1].replace("@", "")
+        source_id = f"yt_{channel}"
+    return source_id, url, source_type
 
 
 class SourceRegistry:

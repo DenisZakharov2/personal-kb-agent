@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
+from collections import defaultdict
 from typing import Any
 
 from mcp.server import Server
@@ -268,6 +270,37 @@ class ErrorOutput(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Rate limiting (token bucket) — защита от DoS при агентском использовании.
+# ---------------------------------------------------------------------------
+
+
+class RateLimiter:
+    """Простой token bucket на ключ (по умолчанию 30 вызовов в минуту).
+
+    Используется в handle_call_tool перед выполнением любого инструмента.
+    Не сохраняется между перезапусками сервера — только в сессии.
+    """
+
+    def __init__(self, max_calls: int = 30, period: float = 60.0) -> None:
+        self.max_calls = max_calls
+        self.period = period
+        self.calls: dict[str, list[float]] = defaultdict(list)
+        self._lock = threading.Lock()
+
+    def allow(self, key: str = "default") -> bool:
+        now = time.time()
+        with self._lock:
+            self.calls[key] = [t for t in self.calls[key] if now - t < self.period]
+            if len(self.calls[key]) >= self.max_calls:
+                return False
+            self.calls[key].append(now)
+            return True
+
+
+_limiter = RateLimiter()
+
+
+# ---------------------------------------------------------------------------
 # JSON-схемы инструментов (P2-12)
 # ---------------------------------------------------------------------------
 
@@ -483,6 +516,97 @@ _LIST_TOOLS: list[Tool] = [
             "additionalProperties": False,
         },
     ),
+    _write_tool(
+        "kb_remember",
+        "Сохранить факт в долговременную память агента (agent_memories). Возвращает memory_id факта.",
+        {
+            "type": "object",
+            "properties": {
+                "content": {
+                    "type": "string",
+                    "description": "Текст факта для сохранения",
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Теги факта для последующего поиска",
+                    "default": [],
+                },
+                "importance": {
+                    "type": "integer",
+                    "description": "Важность факта от 1 до 5",
+                    "default": 3,
+                    "minimum": 1,
+                    "maximum": 5,
+                },
+                "ttl_days": {
+                    "type": "integer",
+                    "description": "Время жизни факта в днях (0 или отсутствует — без ограничения)",
+                    "default": 0,
+                    "minimum": 0,
+                },
+                "session_id": {
+                    "type": "string",
+                    "description": "Идентификатор сессии, к которой относится факт",
+                },
+            },
+            "required": ["content"],
+            "additionalProperties": False,
+        },
+    ),
+    _read_only_tool(
+        "kb_recall",
+        "Вспомнить факты из долговременной памяти и (опционально) из базы знаний по запросу.",
+        {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Поисковый запрос по фактам и тегам",
+                },
+                "session_id": {
+                    "type": "string",
+                    "description": "Фильтр по сессии (опционально)",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Максимум результатов",
+                    "default": 5,
+                    "minimum": 1,
+                    "maximum": 20,
+                },
+                "min_importance": {
+                    "type": "integer",
+                    "description": "Минимальная важность факта (1–5)",
+                    "default": 1,
+                    "minimum": 1,
+                    "maximum": 5,
+                },
+                "include_kb": {
+                    "type": "boolean",
+                    "description": "Дополнительно искать в основной базе знаний (только публичные заметки)",
+                    "default": True,
+                },
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+    ),
+    _write_tool(
+        "kb_forget",
+        "Удалить факт из долговременной памяти по memory_id.",
+        {
+            "type": "object",
+            "properties": {
+                "memory_id": {
+                    "type": "string",
+                    "description": "Идентификатор факта (memory_id из agent_memories)",
+                },
+            },
+            "required": ["memory_id"],
+            "additionalProperties": False,
+        },
+    ),
 ]
 
 
@@ -530,6 +654,10 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
     # иначе на каждый вызов открывалось новое соединение с SQLite, которое
     # никогда не закрывалось (утечка соединений и WAL-файлов).
     config, state, llm = _runtime.get()
+
+    # Rate limiting: защита от DoS при агентском использовании (P0 security).
+    if not _limiter.allow(name):
+        return _error_result("rate_limited", "Слишком много запросов. Повторите позже.")
 
     try:
         # ---- Читающие инструменты ----
@@ -846,8 +974,9 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
                 source_id, channel, source_type = normalize_source(source_type, channel)
             except ValueError as exc:
                 return _error_result("invalid_argument", str(exc))
-            # 6.1: allowlist хостов — только доверенные домены
-            if not _is_url_allowed(channel):
+            # 6.1: allowlist хостов — только доверенные домены для telegram/youtube.
+            # RSS-фиды и локальные директории не проверяются по хостам.
+            if source_type not in ("rss", "local_files") and not _is_url_allowed(channel):
                 return _error_result(
                     "invalid_argument",
                     f"URL не в allowlist источников: {channel}. "
@@ -988,6 +1117,83 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
                 "Чтобы применить, выполните команду человека: `kb-agent confirm <change_id>`.",
             ]
             return _ok_text("\n".join(lines))
+
+        elif name == "kb_remember":
+            content = arguments.get("content", "")
+            if not content:
+                return _error_result("invalid_argument", "Поле 'content' обязательно")
+            tags = arguments.get("tags", [])
+            if not isinstance(tags, list):
+                tags = []
+            importance = int(arguments.get("importance", 3) or 3)
+            ttl_days = arguments.get("ttl_days", None)
+            session_id = arguments.get("session_id", None)
+            memory_id = state.add_memory(
+                content=content,
+                tags=",".join(tags),
+                importance=importance,
+                ttl_days=ttl_days,
+                session_id=session_id,
+            )
+            lines = [
+                "## Факт сохранён в память агента",
+                f"memory_id: {memory_id}",
+                f"Важность: {importance}",
+                f"Теги: {', '.join(tags) if tags else '—'}",
+            ]
+            if ttl_days:
+                lines.append(f"TTL: {ttl_days} дней")
+            if session_id:
+                lines.append(f"Сессия: {session_id}")
+            return _ok_text("\n".join(lines))
+
+        elif name == "kb_recall":
+            query = arguments.get("query", "")
+            if not query:
+                return _error_result("invalid_argument", "Поле 'query' обязательно")
+            session_id = arguments.get("session_id", None)
+            limit = int(arguments.get("limit", 5) or 5)
+            limit = max(1, min(limit, 20))
+            min_importance = int(arguments.get("min_importance", 1) or 1)
+            include_kb = arguments.get("include_kb", True)
+            memories = state.recall_memories(
+                query=query,
+                session_id=session_id,
+                limit=limit,
+                min_importance=min_importance,
+            )
+            lines = [f"## Воспоминания по запросу: {query}", f"Найдено: {len(memories)}", ""]
+            for m in memories:
+                tags = m.get("tags") or ""
+                tag_list = [t.strip() for t in tags.split(",") if t.strip()]
+                content = m.get("content") or ""
+                lines.append(
+                    f"- [{m['memory_id']}] {content[:200]}{'…' if len(content) > 200 else ''}"
+                )
+                if tag_list:
+                    lines.append(f"    теги: {', '.join(tag_list)} | важность: {m['importance']}")
+                if m.get("session_id"):
+                    lines.append(f"    сессия: {m['session_id']}")
+            if not memories:
+                lines.append("Воспоминаний не найдено.")
+            if include_kb:
+                # Гибридный режим: дополнительно ищем в основной KB (публичные заметки).
+                kb_hits = state.search(query, limit=limit, include_private=False)
+                lines.append("")
+                lines.append(f"## Из базы знаний: {len(kb_hits)}")
+                for note in kb_hits:
+                    title = note.get("title") or "(без названия)"
+                    lines.append(f"- [{note.get('note_id', '')}] {title}")
+            return _ok_text("\n".join(lines))
+
+        elif name == "kb_forget":
+            target_id = arguments.get("memory_id")
+            if not target_id:
+                return _error_result("invalid_argument", "Поле 'memory_id' обязательно")
+            deleted = state.forget_memory(str(target_id))
+            if deleted:
+                return _ok_text(f"Факт {target_id} удалён из памяти.")
+            return _error_result("not_found", f"Факт с memory_id={target_id} не найден")
 
         else:
             return _error_result("unknown_tool", f"Неизвестный инструмент: {name}")

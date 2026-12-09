@@ -1,6 +1,6 @@
 ---
 name: kb-agent
-description: "Локальный ИИ-агент для базы знаний в Obsidian. Собирает материалы из Telegram и YouTube, суммаризирует через LLM, предоставляет поиск через FTS5 и MCP-доступ."
+description: "Локальный ИИ-агент для базы знаний в Obsidian. Собирает материалы из Telegram, YouTube, RSS-фидов и локальных папок, суммаризирует через LLM, предоставляет поиск через FTS5, долговременную память и MCP-доступ."
 version: "0.2.0"
 ---
 
@@ -11,8 +11,8 @@ version: "0.2.0"
 
 ## Описание
 kb-agent — это локальный ИИ-агент для базы знаний в Obsidian. Он собирает материалы
-из Telegram-каналов и YouTube, суммаризирует их через LLM (OpenAI, Kimi и др.),
-сохраняет заметки с YAML frontmatter и предоставляет поиск через FTS5.
+из Telegram-каналов, YouTube, RSS-фидов и локальных папок, суммаризирует их через LLM (OpenAI, Kimi и др.),
+сохраняет заметки с YAML frontmatter и предоставляет поиск через FTS5 и долговременную память.
 
 ## Доступ через MCP
 MCP-сервер запускается командой:
@@ -24,7 +24,7 @@ kb-agent mcp-serve
 
 ### Read-only (доступны сразу)
 
-**Инструменты чтения:** `kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`.
+**Инструменты чтения:** `kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`, `kb_recall`.
 
 #### kb_search
 Поиск по заметкам базы знаний через FTS5 с пагинацией.
@@ -70,12 +70,14 @@ kb-agent mcp-serve
 Каждый вызов создаёт pending-запрос и возвращает `change_id`. Изменение применяется только
 после явного человеческого подтверждения через `kb-agent confirm <change_id>`.
 
-- `kb_add_source` — `source_type` (`telegram` | `youtube`), `channel`, `enabled`
+- `kb_add_source` — `source_type` (`telegram` | `youtube` | `rss` | `local_files`), `channel`/`url`/`path`, `enabled`
 - `kb_remove_source` — `source_id`
 - `kb_enable_source` — `source_id`, `enabled`
 - `kb_update_profile` — `updates` (объект с полями профиля)
 - `kb_revert_prompt` — `prompt_name`, `version` (необязательно)
 - `kb_reject_proposal` — `proposal_id`, `reason` (необязательно)
+- `kb_remember` — `content` (строка, обязательный), `tags` (массив строк), `importance` (1–5), `session_id`, `ttl_days`
+- `kb_forget` — `memory_id` (строка, обязательный)
 
 ## Пример использования (Cursor / Claude Code)
 Добавьте в `.cursor/mcp.json`:

@@ -108,7 +108,7 @@ class TestSourceNormalization:
 
     def test_normalize_invalid_type_raises(self):
         with pytest.raises(ValueError, match="Неподдерживаемый тип"):
-            normalize_source("rss", "https://example.com/feed")
+            normalize_source("email", "https://example.com/feed")
 
     def test_normalize_invalid_telegram_url_raises(self):
         with pytest.raises(ValueError, match="Неправильный URL Telegram"):

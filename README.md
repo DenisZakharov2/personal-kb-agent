@@ -142,6 +142,12 @@ kb-agent sources add telegram https://t.me/s/novyikanal
 # Добавить YouTube канал
 kb-agent sources add youtube https://youtube.com/@novyykanal
 
+# Добавить RSS-фид
+kb-agent sources add rss https://example.com/feed.xml
+
+# Добавить папку с локальными файлами (.md, .markdown, .txt)
+kb-agent sources add local_files /home/user/Documents/notes
+
 # Включить/выключить источник
 kb-agent sources enable tg_ragnarokzone
 kb-agent sources disable yt_staryykanal
@@ -177,6 +183,10 @@ kb-agent mcp-serve
 - Читать содержимое заметки: `kb_get_note("note_id")`
 - Получать инсайты: `kb_get_insights()`
 - Предлагать изменения источников и профиля: `kb_add_source(...)` → подтверждение через `kb-agent confirm <change_id>`
+- Работать с долговременной памятью:
+  - `kb_remember(content, tags, importance, session_id, ttl_days)` — сохранить факт
+  - `kb_recall(query, limit, session_id, min_importance, include_kb)` — вспомнить факты (гибридный поиск: память + база знаний)
+  - `kb_forget(memory_id)` — удалить факт из памяти
 
 ---
 

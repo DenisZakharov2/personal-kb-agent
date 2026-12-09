@@ -14,6 +14,7 @@ import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
 from kb_agent.storage.state import StateManager
 from kb_agent.utils.logger import setup_logger
@@ -21,6 +22,23 @@ from kb_agent.utils.logger import setup_logger
 logger = setup_logger("kb_agent.sources.youtube")
 
 DEFAULT_SUB_LANGS = ["ru", "en"]
+
+# Допустимые хосты YouTube (защита от подмены URL в yt-dlp subprocess).
+ALLOWED_YT_HOSTS = {"youtube.com", "www.youtube.com", "youtu.be", "m.youtube.com"}
+
+
+def _validate_youtube_url(url: str) -> str:
+    """Валидация URL перед передачей в yt-dlp subprocess.
+
+    Выбрасывает ValueError при недопустимой схеме или хосте.
+    """
+    parsed = urlparse(url.strip())
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError(f"Только http/https: {url}")
+    host = (parsed.hostname or "").lower()
+    if host not in ALLOWED_YT_HOSTS and not host.endswith(".youtube.com"):
+        raise ValueError(f"Недопустимый хост YouTube: {host}")
+    return url
 
 
 def _ensure_yt_dlp() -> None:
@@ -222,6 +240,8 @@ def collect_youtube_source(
     limit — максимум видео за запуск.
     """
     langs = [l.strip() for l in sub_langs.split(",") if l.strip()] or DEFAULT_SUB_LANGS
+    # Валидация URL перед передачей в yt-dlp subprocess (P0 security).
+    _validate_youtube_url(channel_url)
     _ensure_yt_dlp()
     return _collect_one_channel(state, channel_url, langs, months, limit, source_id=source_id)
 

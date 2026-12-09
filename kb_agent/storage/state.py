@@ -12,6 +12,7 @@ import sqlite3
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import ClassVar
 
 from typing_extensions import Self
 
@@ -364,6 +365,29 @@ _SCHEMA = [
         24,
         """
         ALTER TABLE notes ADD COLUMN content TEXT;
+        """,
+    ),
+    (
+        25,
+        """
+        CREATE TABLE IF NOT EXISTS agent_memories (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            memory_id TEXT UNIQUE NOT NULL,
+            content TEXT NOT NULL,
+            tags TEXT DEFAULT '',
+            importance INTEGER NOT NULL DEFAULT 3 CHECK (importance BETWEEN 1 AND 5),
+            session_id TEXT,
+            source TEXT NOT NULL DEFAULT 'agent',
+            ttl_days INTEGER,
+            expires_at TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
+            memory_id UNINDEXED,
+            content,
+            tags
+        );
         """,
     ),
 ]
@@ -1537,6 +1561,155 @@ class StateManager:
             c.commit()
         return cur.rowcount > 0
 
+    # ---- Память агента (kb_remember / kb_recall / kb_forget) ----
+
+    def add_memory(
+        self,
+        content: str,
+        tags: str = "",
+        importance: int = 3,
+        session_id: str | None = None,
+        source: str = "agent",
+        ttl_days: int | None = None,
+    ) -> str:
+        """Сохраняет факт в agent_memories (+ memories_fts). Возвращает memory_id."""
+        import uuid
+        from datetime import datetime, timedelta, timezone
+
+        c = self.connect()
+        memory_id = uuid.uuid4().hex
+        expires_at = None
+        if ttl_days and ttl_days > 0:
+            expires_at = (datetime.now(timezone.utc) + timedelta(days=ttl_days)).isoformat()
+        importance = max(1, min(5, importance))
+        c.execute(
+            """
+            INSERT INTO agent_memories
+                (memory_id, content, tags, importance, session_id, source, ttl_days, expires_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (memory_id, content, tags, importance, session_id, source, ttl_days, expires_at),
+        )
+        c.execute(
+            "INSERT INTO memories_fts (memory_id, content, tags) VALUES (?, ?, ?)",
+            (memory_id, content, tags),
+        )
+        c.commit()
+        return memory_id
+
+    def recall_memories(
+        self,
+        query: str,
+        session_id: str | None = None,
+        limit: int = 5,
+        min_importance: int = 1,
+    ) -> list[dict]:
+        """Возвращает релевантные воспоминания (FTS по content/tags, затем LIKE-fallback)."""
+        c = self.connect()
+
+        rows: list[sqlite3.Row] = []
+        words = [w for w in query.split() if len(w) > 2]
+        if words:
+            # FTS5 MATCH: оборачиваем каждое слово в кавычки, чтобы спецсимволы
+            # не ломали запрос (защита от синтаксических ошибок FTS).
+            match_query = " ".join(f'"{w}"' for w in words)
+            params: list = [match_query]
+            extra = ""
+            if session_id:
+                extra += " AND m.session_id = ?"
+                params.append(session_id)
+            params.append(limit)
+            try:
+                rows = c.execute(
+                    f"""
+                    SELECT m.* FROM memories_fts f
+                    JOIN agent_memories m ON m.memory_id = f.memory_id
+                    WHERE memories_fts MATCH ?
+                      AND (m.expires_at IS NULL OR m.expires_at > datetime('now'))
+                      AND m.importance >= ?
+                      {extra}
+                    ORDER BY m.importance DESC, m.created_at DESC
+                    LIMIT ?
+                    """,
+                    (match_query, min_importance, *params[1:]),
+                ).fetchall()
+            except sqlite3.OperationalError:
+                rows = []
+
+        if not rows:
+            # Fallback: LIKE-поиск (или последние записи при пустом запросе).
+            conditions = ["(expires_at IS NULL OR expires_at > datetime('now'))"]
+            params2: list = []
+            if words:
+                like_parts = []
+                for w in words:
+                    like_parts.append("(content LIKE ? OR tags LIKE ?)")
+                    params2.extend([f"%{w}%", f"%{w}%"])
+                conditions.append("(" + " OR ".join(like_parts) + ")")
+            if session_id:
+                conditions.append("session_id = ?")
+                params2.append(session_id)
+            conditions.append("importance >= ?")
+            params2.append(min_importance)
+            params2.append(limit)
+            sql = (
+                "SELECT * FROM agent_memories WHERE "
+                + " AND ".join(conditions)
+                + " ORDER BY importance DESC, created_at DESC LIMIT ?"
+            )
+            rows = c.execute(sql, params2).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_memories(
+        self,
+        session_id: str | None = None,
+        limit: int = 20,
+    ) -> list[dict]:
+        """Список воспоминаний (опционально фильтр по сессии)."""
+        c = self.connect()
+        if session_id:
+            rows = c.execute(
+                """
+                SELECT * FROM agent_memories
+                WHERE session_id = ?
+                AND (expires_at IS NULL OR expires_at > datetime('now'))
+                ORDER BY created_at DESC
+                LIMIT ?
+                """,
+                (session_id, limit),
+            ).fetchall()
+        else:
+            rows = c.execute(
+                """
+                SELECT * FROM agent_memories
+                WHERE (expires_at IS NULL OR expires_at > datetime('now'))
+                ORDER BY created_at DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def forget_memory(self, memory_id: str) -> bool:
+        """Удаляет воспоминание по memory_id. Возвращает True если было удалено."""
+        c = self.connect()
+        cur = c.execute("DELETE FROM agent_memories WHERE memory_id = ?", (memory_id,))
+        c.execute("DELETE FROM memories_fts WHERE memory_id = ?", (memory_id,))
+        c.commit()
+        return cur.rowcount > 0
+
+    def cleanup_expired_memories(self) -> int:
+        """Удаляет истёкшие воспоминания. Возвращает число удалённых."""
+        c = self.connect()
+        cur = c.execute(
+            "DELETE FROM agent_memories WHERE expires_at IS NOT NULL AND expires_at <= datetime('now')"
+        )
+        c.execute(
+            "DELETE FROM memories_fts WHERE memory_id NOT IN (SELECT memory_id FROM agent_memories)"
+        )
+        c.commit()
+        return cur.rowcount
+
     # ---- Предложения самоулучшения (Этап 5) ----
 
     def save_proposal(
@@ -1605,6 +1778,20 @@ class StateManager:
         ).fetchall()
         return [dict(row) for row in rows]
 
+    # Поля, которые разрешается обновлять через update_proposal.
+    # Защита от SQL injection: имена полей подставляются в запрос напрямую,
+    # поэтому они должны быть из жёсткого allowlist.
+    ALLOWED_PROPOSAL_FIELDS: ClassVar[set[str]] = {
+        "status",
+        "test_passed",
+        "confirmed_at",
+        "applied_at",
+        "rejected_at",
+        "reason",
+        "eval_set_id",
+        "confirmed_by",
+    }
+
     def update_proposal(
         self,
         proposal_id: str,
@@ -1614,6 +1801,9 @@ class StateManager:
         """Обновляет поля предложения (status, test_passed, confirmed_at и т.п.)."""
         if not fields:
             return False
+        invalid = set(fields) - self.ALLOWED_PROPOSAL_FIELDS
+        if invalid:
+            raise ValueError(f"Недопустимые поля для обновления предложения: {invalid}")
         c = conn or self.connect()
         own = conn is None
         try:

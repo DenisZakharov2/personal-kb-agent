@@ -142,6 +142,12 @@ kb-agent sources add telegram https://t.me/s/novyikanal
 # Add YouTube channel
 kb-agent sources add youtube https://youtube.com/@novyykanal
 
+# Add RSS feed
+kb-agent sources add rss https://example.com/feed.xml
+
+# Add local files folder (.md, .markdown, .txt)
+kb-agent sources add local_files /home/user/Documents/notes
+
 # Enable/disable source
 kb-agent sources enable tg_ragnarokzone
 kb-agent sources disable yt_staryykanal
@@ -177,6 +183,10 @@ Now your agent can:
 - Read note content: `kb_get_note("note_id")`
 - Get insights: `kb_get_insights()`
 - Propose source/profile changes: `kb_add_source(...)` → confirm via `kb-agent confirm <change_id>`
+- Work with long-term memory:
+  - `kb_remember(content, tags, importance, session_id, ttl_days)` — save a fact
+  - `kb_recall(query, limit, session_id, min_importance, include_kb)` — recall facts (hybrid search: memory + knowledge base)
+  - `kb_forget(memory_id)` — delete a fact from memory
 
 ---
 

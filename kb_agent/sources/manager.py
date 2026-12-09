@@ -9,7 +9,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from kb_agent.config import AppConfig, load_config
+from kb_agent.sources.local_files import collect_local_files_source
 from kb_agent.sources.registry import SourceConfig, SourceRegistry
+from kb_agent.sources.rss import collect_rss_source
 from kb_agent.sources.telegram import collect_telegram_source
 from kb_agent.sources.youtube import collect_youtube_source
 from kb_agent.storage.state import StateManager
@@ -109,6 +111,20 @@ class SourceManager:
                 channel_url=source.url,
                 months=self.config.yt_months,
                 sub_langs=self.config.yt_sub_langs,
+                limit=limit,
+            )
+        if source.type == "rss":
+            return collect_rss_source(
+                self.state,
+                source_id=source.id,
+                feed_url=source.url,
+                limit=limit,
+            )
+        if source.type == "local_files":
+            return collect_local_files_source(
+                self.state,
+                source_id=source.id,
+                watch_dir=source.url,
                 limit=limit,
             )
         raise ValueError(f"Неподдерживаемый тип источника: {source.type}")
