@@ -270,3 +270,149 @@ class TestMcpMetrics:
         assert set(structured) == set(expected)
         text_joined = "\n".join(t.text for t in text if hasattr(t, "text"))
         assert "notes_total" in text_joined
+
+
+class TestScheduledDigest:
+    """KB_DIGEST_ENABLED/KB_DIGEST_SCHEDULE: дайджест в конце process run."""
+
+    def _fake_llm(self, text="# Дайджест\n\nТекст дайджеста."):
+        from types import SimpleNamespace
+
+        from kb_agent.processing.llm_client import LLMResponse
+
+        def complete(messages, **kwargs):
+            return LLMResponse(
+                text=text,
+                model=kwargs.get("model"),
+                prompt_tokens=1,
+                completion_tokens=2,
+                latency_ms=1.0,
+                error=None,
+            )
+
+        return SimpleNamespace(complete=complete)
+
+    def _make_pipeline(self, config, **updates):
+        pipeline_config = config.model_copy(update=updates) if updates else config
+        pipeline = Pipeline(pipeline_config)
+        pipeline.state.init_db()
+        pipeline.llm = self._fake_llm()
+        return pipeline
+
+    def test_config_defaults_and_env(self, config, monkeypatch):
+        from kb_agent.config import AppConfig, load_config
+
+        default = AppConfig()
+        assert default.digest_enabled is False
+        assert default.digest_schedule == "daily"
+
+        monkeypatch.setenv("KB_DIGEST_ENABLED", "true")
+        monkeypatch.setenv("KB_DIGEST_SCHEDULE", "weekly")
+        loaded = load_config()
+        assert loaded.digest_enabled is True
+        assert loaded.digest_schedule == "weekly"
+
+    def test_state_has_digest_created_on(self, state):
+        from datetime import datetime, timezone
+
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        assert state.has_digest_created_on(today) is False
+        state.save_digest("daily", "2026-01-01", today, "/tmp/d.md", "hash")
+        assert state.has_digest_created_on(today) is True
+        assert state.has_digest_created_on(today, period="daily") is True
+        assert state.has_digest_created_on(today, period="weekly") is False
+        assert state.has_digest_created_on("2000-01-01") is False
+
+    def test_disabled_by_default_no_digest(self, config):
+        pipeline = self._make_pipeline(config)
+        try:
+            assert pipeline._maybe_build_scheduled_digest() is None
+            assert pipeline.state.list_digests() == []
+        finally:
+            pipeline.close()
+
+    def test_enabled_builds_daily_once(self, config):
+        from pathlib import Path
+
+        pipeline = self._make_pipeline(config, digest_enabled=True)
+        try:
+            path = pipeline._maybe_build_scheduled_digest()
+            assert path and Path(path).exists()
+            digests = pipeline.state.list_digests()
+            assert len(digests) == 1
+            assert digests[0]["period"] == "daily"
+            # Второй вызов за тот же день — пропуск, нового дайджеста нет.
+            assert pipeline._maybe_build_scheduled_digest() is None
+            assert len(pipeline.state.list_digests()) == 1
+        finally:
+            pipeline.close()
+
+    def test_weekly_schedule_and_invalid_schedule(self, config):
+        pipeline = self._make_pipeline(config, digest_enabled=True, digest_schedule="weekly")
+        try:
+            assert pipeline._maybe_build_scheduled_digest() is not None
+            assert pipeline.state.list_digests()[0]["period"] == "weekly"
+        finally:
+            pipeline.close()
+
+        pipeline = self._make_pipeline(config, digest_enabled=True, digest_schedule="hourly")
+        try:
+            assert pipeline._maybe_build_scheduled_digest() is None
+            # Новых дайджестов не появилось: остался только weekly выше
+            # (обе pipeline в этом тесте делят один файл БД).
+            digests = pipeline.state.list_digests()
+            assert len(digests) == 1
+            assert digests[0]["period"] == "weekly"
+        finally:
+            pipeline.close()
+
+    def test_digest_error_does_not_raise(self, config):
+        pipeline = self._make_pipeline(config, digest_enabled=True)
+
+        def boom(messages, **kwargs):
+            raise RuntimeError("LLM недоступен")
+
+        pipeline.llm.complete = boom
+        try:
+            assert pipeline._maybe_build_scheduled_digest() is None
+        finally:
+            pipeline.close()
+
+    def test_run_includes_scheduled_digest(self, config, monkeypatch):
+        """Pipeline.run() в конце формирует scheduled-дайджест и кладёт путь в результат."""
+        from pathlib import Path
+
+        import kb_agent.processing.pipeline as pipeline_mod
+        from kb_agent.sources.manager import SourceCollectionResult
+
+        monkeypatch.setattr(
+            pipeline_mod,
+            "run_collection",
+            lambda config, state: SourceCollectionResult(),
+        )
+        monkeypatch.setattr(pipeline_mod, "ensure_prompt_seeded", lambda c, s: None)
+
+        pipeline = self._make_pipeline(config, digest_enabled=True)
+        # Минимальные заглушки run(): без сбора/обработки, но с реальным scheduled-дайджестом.
+        pipeline.llm = self._fake_llm()
+        pipeline.llm.privacy_policy_error = lambda: None
+        pipeline._process_queue = lambda: {
+            "processed": 0,
+            "created": 0,
+            "updated": 0,
+            "skipped": 0,
+            "relevance_skipped": 0,
+            "failed": 0,
+            "merge_suggestions": 0,
+        }
+        pipeline.catalog.generate = lambda: Path("/tmp/catalog.md")
+        pipeline._write_vault_digest = lambda *a, **k: Path("/tmp/digest.md")
+        pipeline._load_profile = dict
+        try:
+            result = pipeline.run()
+            assert result["ok"] is True
+            assert result["scheduled_digest"]
+            assert Path(result["scheduled_digest"]).exists()
+            assert len(pipeline.state.list_digests()) == 1
+        finally:
+            pipeline.close()

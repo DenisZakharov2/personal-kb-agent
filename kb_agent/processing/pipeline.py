@@ -125,6 +125,7 @@ class Pipeline:
                 },
                 "catalog": "",
                 "vault_digest": "",
+                "scheduled_digest": "",
                 "ok": False,
             }
 
@@ -216,6 +217,10 @@ class Pipeline:
         except Exception as exc:  # noqa: BLE001
             logger.warning("Авто-суммаризация сессий пропущена: %s", exc)
 
+        # Scheduled-дайджест (KB_DIGEST_ENABLED): в конце запуска, если за
+        # сегодня дайджеста ещё нет. Ошибки дайджеста не роняют конвейер.
+        scheduled_digest_path = self._maybe_build_scheduled_digest()
+
         collection_errors = list(collection.errors or [])
         processing_failed = digest.get("failed", 0)
         ok = not collection_errors and processing_failed == 0
@@ -280,6 +285,7 @@ class Pipeline:
             "processing": digest,
             "catalog": str(catalog_path),
             "vault_digest": str(digest_path),
+            "scheduled_digest": scheduled_digest_path or "",
             "ok": ok,
         }
         logger.info("=== Конвейер завершён (ok=%s, sources=%s) ===", ok, summary)
@@ -604,6 +610,40 @@ class Pipeline:
             else:
                 stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H")
         return f"{stamp}_{uuid.uuid4().hex[:8]}"
+
+    def _maybe_build_scheduled_digest(self) -> str | None:
+        """Формирует scheduled-дайджест в конце ``process run``, если он включён.
+
+        Условия: ``KB_DIGEST_ENABLED=true`` и в таблице ``digests`` ещё нет
+        дайджеста заданного периода (``KB_DIGEST_SCHEDULE``: daily/weekly/all,
+        по умолчанию daily), созданного сегодня (UTC). Возвращает путь к
+        файлу дайджеста или None. Любые ошибки (невалидный период, БД, LLM,
+        vault) только логируются: дайджест не должен ронять конвейер.
+        """
+        if not getattr(self.config, "digest_enabled", False):
+            return None
+        period = str(getattr(self.config, "digest_schedule", "daily") or "daily").strip().lower()
+        if period not in ("daily", "weekly", "all"):
+            logger.warning(
+                "KB_DIGEST_SCHEDULE=%r не поддерживается (ожидается daily/weekly/all) — "
+                "scheduled-дайджест пропущен",
+                period,
+            )
+            return None
+        try:
+            today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+            if self.state.has_digest_created_on(today, period=period):
+                logger.info("Scheduled-дайджест (%s) за %s уже существует — пропуск", period, today)
+                return None
+            from kb_agent.core.digest import build_digest
+
+            path = build_digest(self.state, self.llm, self.config, period=period, output="vault")
+            if path:
+                logger.info("Сформирован scheduled-дайджест (%s): %s", period, path)
+            return path
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Scheduled-дайджест (%s) не сформирован: %s", period, exc)
+            return None
 
     def _suggest_merge_pending(self, note_id: str, *, limit: int = 3) -> int:
         """Создаёт pending-подсказки слияния для только что проиндексированной заметки.

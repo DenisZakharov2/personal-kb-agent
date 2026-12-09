@@ -1728,6 +1728,34 @@ class StateManager:
         ).fetchall()
         return [dict(row) for row in rows]
 
+    def has_digest_created_on(self, day: str, period: str | None = None) -> bool:
+        """Есть ли дайджест, созданный в указанный день (UTC, YYYY-MM-DD).
+
+        Если задан ``period`` — только дайджесты этого периода. Используется
+        scheduled-дайджестом в pipeline, чтобы не формировать второй
+        дайджест за тот же день при повторных запусках ``process run``.
+        """
+        conn = self.connect()
+        if period is not None:
+            row = conn.execute(
+                """
+                SELECT 1 FROM digests
+                WHERE period = ? AND date(created_at) = date(?)
+                LIMIT 1
+                """,
+                (period, day),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                """
+                SELECT 1 FROM digests
+                WHERE date(created_at) = date(?)
+                LIMIT 1
+                """,
+                (day,),
+            ).fetchone()
+        return row is not None
+
     def add_link(self, source_note_id: str, target_note_id: str, link_type: str) -> None:
         conn = self.connect()
         conn.execute(
