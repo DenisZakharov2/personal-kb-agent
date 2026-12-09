@@ -77,13 +77,27 @@ class PromptScanner:
         if not safe:
             detail = "; ".join(matched)
             ctx = f" ({context})" if context else ""
-            raise ValueError(
-                f"Обнаружена возможная промпт-инъекция{ctx}: {detail}"
-            )
+            raise ValueError(f"Обнаружена возможная промпт-инъекция{ctx}: {detail}")
+
+    def sanitize(self, text: str) -> tuple[str, list[str]]:
+        """Очищает текст от потенциально опасного содержимого.
+
+        Нормализует текст и заменяет найденные паттерны инъекций на
+        безопасную метку [REDACTED: <описание>].
+        """
+        normalized = normalize_for_scan(text or "")
+        sanitized_text = normalized
+        removed_patterns: list[str] = []
+        for pattern_re, desc in self._compiled:
+            if pattern_re.search(sanitized_text):
+                sanitized_text = pattern_re.sub(f"[REDACTED: {desc}]", sanitized_text)
+                removed_patterns.append(desc)
+        return sanitized_text, removed_patterns
 
 
 # Экземпляр по умолчанию для импорта извне.
 default_scanner = PromptScanner()
+prompt_scanner = default_scanner  # обратная совместимость со старыми импортами
 
 __all__ = [
     "INJECTION_PATTERNS",
