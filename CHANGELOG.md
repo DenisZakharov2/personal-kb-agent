@@ -5,6 +5,23 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект следует [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.3.0] - 2026-12-09
+
+### Добавлено
+- RSS/Atom-источник (`sources/rss.py`) + зависимость `feedparser`
+- Источник локальных файлов (`sources/local_files.py`) для `.md`/`.txt`/`.markdown`
+- Долговременная память агента: таблица `agent_memories`, MCP-инструменты `kb_remember` / `kb_recall` / `kb_forget`
+- Rate limiter в MCP-сервере (защита от DoS)
+- Усиленная защита от prompt injection (нормализация текста + русские паттерны)
+- Валидация URL для YouTube-источников
+
+### Исправлено
+- Корректная передача параметров в `StateManager.recall_memories` (ранее возможны ошибки SQL)
+- Миграция `published_at` в `raw_queue` для RSS
+
+### Изменено
+- Документация (README, SKILL.md) обновлена под новые источники и инструменты памяти
+
 ## [0.2.3] - 2026-11-16
 
 ### Исправлено
