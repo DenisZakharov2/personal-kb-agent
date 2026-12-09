@@ -14,6 +14,7 @@ additionalProperties: false, перечисления, аннотации), чи
 from __future__ import annotations
 
 import asyncio
+import json
 import threading
 import time
 from collections import defaultdict
@@ -40,6 +41,7 @@ from kb_agent.core.embeddings import EmbeddingEngine
 from kb_agent.core.graph import graph_neighbors, write_graph_export
 from kb_agent.core.insights import InsightsEngine
 from kb_agent.core.memory import MemoryEngine
+from kb_agent.core.metrics import get_metrics
 from kb_agent.core.search import SearchEngine
 from kb_agent.processing.llm_client import LLMClient
 from kb_agent.sources.registry import SOURCE_TYPES, SourceRegistry, normalize_source
@@ -276,6 +278,25 @@ class InsightsListOutput(BaseModel):
     insights: list[InsightOutput]
 
 
+class MetricsOutput(BaseModel):
+    """Структурированный ответ kb_metrics (снимок core.metrics.get_metrics)."""
+
+    notes_total: int = Field(description="Всего заметок")
+    notes_archived: int = Field(description="Заархивированных заметок")
+    queue_by_state: dict[str, int] = Field(description="Элементы очереди по состояниям")
+    queue_new: int = Field(description="Элементов очереди в состоянии new")
+    embeddings_indexed: int = Field(description="Заметок с эмбеддингами")
+    embeddings_coverage: float = Field(description="Доля заметок с эмбеддингами (0.0-1.0)")
+    memories_total: int = Field(description="Фактов в долговременной памяти агента")
+    sessions_total: int = Field(description="Сессий агента")
+    feedback_avg: float | None = Field(default=None, description="Средняя оценка feedback (1-5)")
+    llm_latency_ms_avg: float | None = Field(
+        default=None, description="Средняя латентность LLM-вызовов, мс"
+    )
+    digests_total: int = Field(description="Сформированных дайджестов")
+    entities_total: int = Field(description="Сущностей в графе знаний")
+
+
 class ErrorOutput(BaseModel):
     """Единая модель ошибки MCP."""
 
@@ -410,6 +431,12 @@ _LIST_TOOLS: list[Tool] = [
         "Получение инсайтов базы знаний (связи, повторяющиеся темы).",
         {"type": "object", "properties": {}, "additionalProperties": False},
         InsightsListOutput.model_json_schema(),
+    ),
+    _read_only_tool(
+        "kb_metrics",
+        "Снимок метрик базы знаний: заметки, очередь, embeddings, память, feedback и LLM-латентность.",
+        {"type": "object", "properties": {}, "additionalProperties": False},
+        MetricsOutput.model_json_schema(),
     ),
     _read_only_tool(
         "kb_sources_status",
@@ -1536,6 +1563,23 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
             if deleted:
                 return _ok_text(f"Факт {target_id} удалён из памяти.")
             return _error_result("not_found", f"Факт с memory_id={target_id} не найден")
+
+        elif name == "kb_metrics":
+            # Read-only: структурированный снимок метрик в structuredContent.
+            try:
+                metrics = MetricsOutput(**get_metrics(state)).model_dump()
+            except Exception as exc:
+                logger.exception("Ошибка получения метрик")
+                return _error_result("internal_error", f"Не удалось получить метрики: {exc}")
+            text = (
+                "## Метрики базы знаний\n```json\n"
+                + json.dumps(metrics, ensure_ascii=False, indent=2)
+                + "\n```"
+            )
+            return (
+                [TextContent(type="text", text=text)],
+                metrics,
+            )
 
         elif name == "kb_digest":
             period = arguments.get("period", "daily") or "daily"

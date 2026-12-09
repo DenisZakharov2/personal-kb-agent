@@ -230,3 +230,43 @@ class TestAgentPromptEn:
             "What is this text about neural networks and learning in general?", "DEFAULT"
         )
         assert "This prompt is used for LLM search answers" in result
+
+
+class TestMcpMetrics:
+    """kb_metrics: read-only MCP-инструмент со снимком get_metrics."""
+
+    def test_metrics_listed_as_read_only(self):
+        import asyncio
+
+        from kb_agent.agents.mcp_server import handle_list_tools
+
+        tools = {t.name: t for t in asyncio.run(handle_list_tools())}
+        assert "kb_metrics" in tools
+        tool = tools["kb_metrics"]
+        assert tool.annotations is not None
+        assert tool.annotations.readOnlyHint is True
+        assert tool.inputSchema["properties"] == {}
+        assert tool.outputSchema is not None
+        assert "notes_total" in tool.outputSchema["properties"]
+
+    def test_metrics_returns_structured_metrics(self, config, state, monkeypatch):
+        import asyncio
+
+        import kb_agent.agents.mcp_server as mcp_server_mod
+        from kb_agent.agents.mcp_server import handle_call_tool
+        from kb_agent.core.metrics import get_metrics
+
+        monkeypatch.setattr(mcp_server_mod, "load_config", lambda: config)
+        _index_note(state, "m1", "Заметка про метрики", "Тема", content="текст заметки")
+
+        text, structured = asyncio.run(handle_call_tool("kb_metrics", {}))
+
+        assert structured is not None
+        expected = get_metrics(state)
+        assert structured["notes_total"] == expected["notes_total"] == 1
+        assert structured["queue_by_state"] == expected["queue_by_state"]
+        assert structured["embeddings_coverage"] == expected["embeddings_coverage"]
+        assert structured["digests_total"] == 0
+        assert set(structured) == set(expected)
+        text_joined = "\n".join(t.text for t in text if hasattr(t, "text"))
+        assert "notes_total" in text_joined
