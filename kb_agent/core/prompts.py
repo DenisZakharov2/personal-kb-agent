@@ -43,7 +43,9 @@ def agent_prompt_path(config: AppConfig) -> Path:
 
 def agent_prompt_en_path(config: AppConfig) -> Path:
     """Путь к файлу английского варианта базового промпта."""
-    return Path(config.prompts_dir) / "agent_prompt_en.md"
+    if config.prompts_dir is None:
+        raise ValueError("config.prompts_dir не задан")
+    return config.prompts_dir / "agent_prompt_en.md"
 
 
 def summarize_prompt_path(config: AppConfig) -> Path:
