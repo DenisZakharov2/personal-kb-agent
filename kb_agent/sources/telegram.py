@@ -144,7 +144,7 @@ def fetch_channel_posts(channel: str, limit: int) -> list[dict]:
 
     soup = BeautifulSoup(html, "html.parser")
     # Сообщения на странице идут от старых к новым — берём последние limit
-    messages = soup.select(".tgme_widget_message")
+    messages = list(soup.select(".tgme_widget_message"))
     if limit > 0:
         messages = messages[-limit:]
     # Если сообщений меньше limit, берём все
@@ -158,16 +158,19 @@ def fetch_channel_posts(channel: str, limit: int) -> list[dict]:
             continue
 
         time_el = msg.select_one("time")
-        date = time_el.get("datetime") if time_el else ""
+        date_attr = time_el.get("datetime") if time_el else None
+        date = date_attr if isinstance(date_attr, str) else ""
 
         link_el = msg.select_one(".tgme_widget_message_date")
-        link = link_el.get("href") if link_el else url
+        link_attr = link_el.get("href") if link_el else None
+        link = link_attr if isinstance(link_attr, str) else url
         if link and link.startswith("/"):
             link = f"https://t.me{link}"
 
         message_id = _extract_message_id(link)
         if not message_id:
-            data_post = msg.get("data-post", "")
+            data_post_attr = msg.get("data-post", "")
+            data_post = data_post_attr if isinstance(data_post_attr, str) else ""
             parts = data_post.split()
             if len(parts) == 2:
                 message_id = parts[1]

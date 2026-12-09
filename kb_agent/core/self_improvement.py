@@ -302,8 +302,9 @@ class SelfImprovementEngine:
         # Нормализуем путь: приводим к относительному от PROJECT_ROOT если возможно
         from kb_agent.config import PROJECT_ROOT
 
+        project_root = (PROJECT_ROOT or Path.cwd()).resolve()
         try:
-            rel_target = target.resolve().relative_to(PROJECT_ROOT.resolve())
+            rel_target = target.resolve().relative_to(project_root)
             rel_target_str = str(rel_target)
         except ValueError:
             rel_target_str = target_str
@@ -347,7 +348,7 @@ class SelfImprovementEngine:
         except Exception:
             # Удаляем временный файл при ошибке
             try:
-                tmp.unlink(missing_ok=True)  # type: ignore[attr-defined]
+                tmp.unlink(missing_ok=True)
             except OSError:
                 pass
             raise
@@ -440,7 +441,7 @@ class SelfImprovementEngine:
         Возвращает True, если eval-набор отсутствует, заметок ещё нет
         (нечего оценивать) или доля пройденных вопросов >= порога.
         """
-        eval_path = PROJECT_ROOT / "tests" / "eval_set.json"
+        eval_path = (PROJECT_ROOT or Path.cwd()) / "tests" / "eval_set.json"
         if not eval_path.exists():
             logger.info("Eval-набор не найден: %s, проверка пропущена", eval_path)
             return True

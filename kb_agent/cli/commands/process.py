@@ -15,6 +15,7 @@ import hashlib
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import typer
 import yaml
@@ -296,12 +297,12 @@ def process_doctor(
         fts_ids = {
             row["note_id"] for row in conn.execute("SELECT note_id FROM notes_fts").fetchall()
         }
-        for note_id, path in file_note_ids.items():
+        for note_id, file_path in file_note_ids.items():
             if note_id not in fts_ids:
                 issues.append(
                     {
                         "kind": "orphan_file",
-                        "path": path,
+                        "path": file_path,
                         "note_id": note_id,
                         "detail": "нет записи в notes_fts",
                     }
@@ -407,7 +408,7 @@ def process_doctor(
 
         state.close()
 
-        result = {
+        result: dict[str, Any] = {
             "issues": issues,
             "count": len(issues),
             "sources": sources_health,
@@ -732,7 +733,7 @@ def process_reconcile(
 
         state.close()
 
-        result = {
+        result: dict[str, Any] = {
             "issues": issues,
             "fixed": fixed,
             "count": len(issues),

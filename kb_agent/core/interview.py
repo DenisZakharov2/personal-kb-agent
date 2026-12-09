@@ -56,7 +56,11 @@ class InterviewManager:
         prompt_text = question
         if default:
             prompt_text += f" [{default}]"
-        return Prompt.ask(prompt_text, default=default)
+        if default is None:
+            result = Prompt.ask(prompt_text)
+        else:
+            result = Prompt.ask(prompt_text, default=default)
+        return result or ""
 
     def run_init_interview(self) -> dict:
         print("\n=== Вводное интервью базы знаний ТГК ===")

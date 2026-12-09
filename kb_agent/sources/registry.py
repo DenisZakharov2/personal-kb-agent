@@ -217,7 +217,7 @@ class SourceRegistry:
         if self._loaded and not self._sources:
             return self._sources
 
-        if self._use_sqlite:
+        if self._use_sqlite and self.state is not None:
             self._load_from_sqlite()
         else:
             self._load_from_yaml()
@@ -272,7 +272,7 @@ class SourceRegistry:
 
     def save(self) -> None:
         """Сохраняет источники в sources.yaml (экспорт, не каноническое хранилище)."""
-        if self._use_sqlite:
+        if self._use_sqlite and self.state is not None:
             # SQLite уже обновлён через add/remove/set_enabled; YAML — только опциональный экспорт
             self._export_to_yaml()
             return
@@ -353,7 +353,7 @@ class SourceRegistry:
             logger.warning("Источник %s уже существует", source_config.id)
             return False
 
-        if self._use_sqlite:
+        if self._use_sqlite and self.state is not None:
             conn = self.state.connect()
             try:
                 conn.execute(
@@ -386,7 +386,7 @@ class SourceRegistry:
             logger.warning("Источник %s не найден", source_id)
             return False
 
-        if self._use_sqlite:
+        if self._use_sqlite and self.state is not None:
             conn = self.state.connect()
             cur = conn.execute("DELETE FROM sources WHERE source_id = ?", (source_id,))
             conn.commit()
@@ -406,7 +406,7 @@ class SourceRegistry:
             logger.warning("Источник %s не найден", source_id)
             return False
 
-        if self._use_sqlite:
+        if self._use_sqlite and self.state is not None:
             conn = self.state.connect()
             cur = conn.execute(
                 """
@@ -438,7 +438,7 @@ class SourceRegistry:
         if updated:
             source.last_updated = now
 
-        if self._use_sqlite:
+        if self._use_sqlite and self.state is not None:
             conn = self.state.connect()
             conn.execute(
                 """
@@ -509,7 +509,7 @@ def ensure_sources_file(
         )
         return sources_path
 
-    example = PROJECT_ROOT / "config" / "sources.example.yaml"
+    example = (PROJECT_ROOT or Path.cwd()) / "config" / "sources.example.yaml"
     if example.exists():
         shutil.copy(example, sources_path)
         logger.info("Создан %s из %s", sources_path, example)

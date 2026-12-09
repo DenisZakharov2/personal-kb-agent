@@ -12,6 +12,7 @@ import sqlite3
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import TracebackType
 from typing import ClassVar, cast
 
 from typing_extensions import Self
@@ -543,7 +544,12 @@ class StateManager:
         self.connect()
         return self
 
-    def __exit__(self, exc_type, exc_obj, exc_tb) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_obj: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         self.close()
 
     def init_db(self) -> int:
@@ -566,7 +572,7 @@ class StateManager:
                 # которым нужны проверки/транзакции).
                 if callable(step):
                     step(conn)
-                else:
+                elif isinstance(step, str):
                     conn.executescript(step)
                 conn.execute(
                     "INSERT OR REPLACE INTO schema_version (version) VALUES (?)",
@@ -1241,7 +1247,7 @@ class StateManager:
             )
             if own:
                 c.commit()
-            return cur.lastrowid
+            return int(cur.lastrowid or 0)
         except Exception:
             if own:
                 c.rollback()
@@ -1827,7 +1833,7 @@ class StateManager:
             (note_id, score, comment),
         )
         conn.commit()
-        return cur.lastrowid
+        return int(cur.lastrowid or 0)
 
     def save_prompt(
         self,
@@ -1861,7 +1867,7 @@ class StateManager:
         )
         if own:
             c.commit()
-        return cur.lastrowid
+        return int(cur.lastrowid or 0)
 
     def get_active_prompt(self, prompt_name: str, prompt_type: str | None = None) -> dict | None:
         conn = self.connect()
