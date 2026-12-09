@@ -20,6 +20,12 @@
 - **Semantic/Hybrid Search:** таблица `note_embeddings`, `kb-agent reindex-embeddings`,
   MCP-инструменты `kb_semantic_search` / `kb_hybrid_search`; модель
   `intfloat/multilingual-e5-small` через extra `semantic` (sentence-transformers)
+- **P4 — поиск, дайджест/MOC и память 2.0:** alpha-гибрид (`score = alpha·fts + (1−alpha)·cosine`),
+  провайдеры embeddings ollama/openai/custom + `KB_EMBEDDING_*`, авто-эмбеддинг заметок в конвейере,
+  MCP `kb_ask_with_sources`; таблица `digests` и история, `kb-agent digest --output vault|stdout|telegram`,
+  per-topic MOC (`kb-agent moc --topic/--all` -> `vault/MOC/<тема>.md`), отдельный `digest_prompt.md`,
+  детерминированный fallback дайджеста/MOC без LLM; `MemoryEngine` (семантический переранжирующий recall,
+  приоритет текущей сессии), таблица `agent_sessions`, `kb_summarize_session`, `kb-agent cleanup-memories`
 - **P3 — качество знаний и UX:** детектор противоречий (`kb-agent detect-contradictions`,
   связи `contradicts` в `note_links`, MCP `kb_detect_contradictions`), feedback-weighted
   retrieval в поиске, smart templates заметок по типам источников (`config/templates/`),

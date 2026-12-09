@@ -162,6 +162,22 @@ class AppConfig(BaseModel):
         default=None,
         description="Каталог шаблонов заметок по типам источников (по умолчанию config/templates)",
     )
+    embedding_provider: str = Field(
+        default="sentence-transformers",
+        description="Провайдер embeddings: sentence-transformers (local), ollama, openai, custom",
+    )
+    embedding_model: str = Field(
+        default="intfloat/multilingual-e5-small",
+        description="Модель embeddings (для ollama/openai — модель endpoint /embeddings)",
+    )
+    embedding_base_url: str = Field(
+        default="",
+        description="Базовый URL embeddings endpoint (пусто — openai_base_url или дефолт провайдера)",
+    )
+    embedding_api_key: str = Field(
+        default="",
+        description="API-ключ embeddings endpoint (пусто — openai_api_key)",
+    )
 
     # LLM
     llm_provider: str = Field(
@@ -204,6 +220,14 @@ class AppConfig(BaseModel):
     telegram_channels: str = Field(
         default="",
         description="Каналы Telegram через запятую (используются при создании sources.yaml)",
+    )
+    telegram_bot_token: str = Field(
+        default="",
+        description="Токен Telegram-бота для отправки дайджеста (--output telegram)",
+    )
+    telegram_chat_id: str = Field(
+        default="",
+        description="Chat ID получателя дайджеста в Telegram",
     )
     youtube_channels: str = Field(
         default="",
@@ -350,10 +374,16 @@ def load_config(env_file: str | None = None) -> AppConfig:
         "KB_LLM_TIMEOUT": "llm_timeout",
         "KB_LLM_MAX_RETRIES": "llm_max_retries",
         "KB_TELEGRAM_CHANNELS": "telegram_channels",
+        "KB_TELEGRAM_BOT_TOKEN": "telegram_bot_token",
+        "KB_TELEGRAM_CHAT_ID": "telegram_chat_id",
         "KB_YOUTUBE_CHANNELS": "youtube_channels",
         "KB_YT_MONTHS": "yt_months",
         "KB_YT_SUB_LANGS": "yt_sub_langs",
         "KB_LIMIT": "limit",
+        "KB_EMBEDDING_PROVIDER": "embedding_provider",
+        "KB_EMBEDDING_MODEL": "embedding_model",
+        "KB_EMBEDDING_BASE_URL": "embedding_base_url",
+        "KB_EMBEDDING_API_KEY": "embedding_api_key",
         "KB_LOCAL_PROCESSING_MODE": "local_processing_mode",
         "KB_REDACT_FIELDS": "redact_fields",
         "KB_REDACT_SOURCES": "redact_sources",

@@ -1,0 +1,145 @@
+"""MemoryEngine: долговременная память агента (P4 memory 2.0).
+
+Обёртка над StateManager.add_memory/recall_memories с:
+- семантическим переранжированием (embeddings, если доступны) +
+  importance;
+- приоритетом текущей сессии (current_session_id) без жёсткого фильтра;
+- суммаризацией сессии агента в agent_sessions.summary;
+- плановой очисткой истёкших фактов.
+"""
+
+from __future__ import annotations
+
+from kb_agent.core.embeddings import EmbeddingEngine, _cosine_similarity
+from kb_agent.processing.llm_client import LLMClient
+from kb_agent.storage.state import StateManager
+from kb_agent.utils.logger import setup_logger
+
+logger = setup_logger("kb_agent.core.memory")
+
+
+class MemoryEngine:
+    """Память агента поверх agent_memories."""
+
+    def __init__(
+        self,
+        state: StateManager,
+        llm: LLMClient | None = None,
+        embedding_engine: EmbeddingEngine | None = None,
+    ) -> None:
+        self.state = state
+        self.llm = llm
+        self.embedding_engine = embedding_engine
+
+    def remember(
+        self,
+        content: str,
+        tags: list[str] | None = None,
+        importance: int = 3,
+        session_id: str | None = None,
+        ttl_days: int | None = None,
+    ) -> str:
+        """Сохраняет факт (session_id также обновляет метаданные сессии)."""
+        return self.state.add_memory(
+            content=content,
+            tags=",".join(tags or []),
+            importance=importance,
+            session_id=session_id,
+            ttl_days=ttl_days,
+        )
+
+    def forget(self, memory_id: str) -> bool:
+        """Удаляет факт по memory_id."""
+        return self.state.forget_memory(memory_id)
+
+    def cleanup_expired(self) -> int:
+        """Удаляет истёкшие факты, возвращает число удалённых."""
+        return self.state.cleanup_expired_memories()
+
+    def recall(
+        self,
+        query: str,
+        *,
+        session_id: str | None = None,
+        current_session_id: str | None = None,
+        limit: int = 5,
+        min_importance: int = 1,
+        include_kb: bool = True,
+    ) -> dict:
+        """Вспоминает факты: FTS-recall → семантический boost → сессионный приоритет.
+
+        session_id — жёсткий фильтр по сессии (как раньше); current_session_id —
+        только приоритет (свои факты выше), без отсечения остальных.
+        """
+        candidates = self.state.recall_memories(
+            query=query,
+            session_id=session_id,
+            limit=max(limit * 3, limit),
+            min_importance=min_importance,
+        )
+        memories = self._rerank(query, candidates, current_session_id)[:limit]
+        kb_notes: list[dict] = []
+        if include_kb:
+            kb_notes = self.state.search(query, limit=limit, include_private=False)
+        return {"memories": memories, "kb_notes": kb_notes}
+
+    def _rerank(
+        self,
+        query: str,
+        candidates: list[dict],
+        current_session_id: str | None,
+    ) -> list[dict]:
+        ranked = [dict(m) for m in candidates]
+        engine = self.embedding_engine
+        if engine is not None and candidates and engine.is_available():
+            query_result = engine.embed(query)
+            if query_result is not None:
+
+                def _score(memory: dict) -> float:
+                    embedded = engine.embed(str(memory.get("content") or ""))
+                    cosine = (
+                        _cosine_similarity(query_result.embedding, embedded.embedding)
+                        if embedded is not None
+                        else 0.0
+                    )
+                    memory["semantic_score"] = round(max(0.0, cosine), 4)
+                    importance_norm = float(memory.get("importance") or 1) / 5.0
+                    return 0.7 * max(0.0, cosine) + 0.3 * importance_norm
+
+                ranked.sort(key=_score, reverse=True)
+        if current_session_id:
+            ranked.sort(key=lambda m: 0 if m.get("session_id") == current_session_id else 1)
+        return ranked
+
+    def summarize_session(self, session_id: str) -> str:
+        """Суммаризирует факты сессии через LLM и сохраняет в agent_sessions."""
+        if self.llm is None:
+            raise ValueError("MemoryEngine без LLM не может суммаризировать сессию")
+        memories = self.state.list_memories(session_id=session_id, limit=100)
+        if not memories:
+            raise ValueError(f"В сессии {session_id} нет фактов для суммаризации")
+        lines = [
+            f"- [{m['memory_id']}] (важность {m['importance']}) {m['content']}" for m in memories
+        ]
+        response = self.llm.complete(
+            [
+                {
+                    "role": "system",
+                    "content": (
+                        "Вы — редактор памяти агента. Кратко суммаризируйте факты "
+                        "сессии в связный текст от третьего лица: что пользователь "
+                        "делал, какие предпочтения и решения зафиксированы. "
+                        "Без выдуманных фактов."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": "Факты сессии:\n" + "\n".join(lines),
+                },
+            ]
+        )
+        if response.error:
+            raise RuntimeError(f"LLM не сформировала суммаризацию сессии: {response.error}")
+        summary = (response.text or "").strip()
+        self.state.save_session_summary(session_id, summary)
+        return summary

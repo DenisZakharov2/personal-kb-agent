@@ -147,6 +147,7 @@ app.command(name="import", help=import_command.__doc__)(import_command)
 
 # Качество знаний и граф (P3).
 from kb_agent.cli.commands.p3 import (
+    cleanup_memories_command,
     detect_contradictions_command,
     export_graph_command,
 )
@@ -155,6 +156,10 @@ app.command(
     name="detect-contradictions",
     help="Найти противоречия между заметками темы (LLM) и сохранить связи contradicts",
 )(detect_contradictions_command)
+app.command(
+    name="cleanup-memories",
+    help="Удалить истёкшие факты долговременной памяти агента",
+)(cleanup_memories_command)
 app.command(
     name="export-graph",
     help="Экспортировать граф знаний (заметки, связи, сущности) в json или obsidian",
@@ -173,8 +178,17 @@ def digest_command(
         "-p",
         help="Период: daily / weekly / all",
     ),
+    output: str = typer.Option(
+        "vault",
+        "--output",
+        "-o",
+        help="Куда выводить: vault (файл), stdout (в терминал), telegram (бот, нужны KB_TELEGRAM_*)",
+    ),
 ) -> None:
     """Формирует дайджест заметок за период через LLM и сохраняет в vault/Digests/YYYY-MM-DD.md."""
+    if output not in ("vault", "stdout", "telegram"):
+        typer.echo(f"Ошибка: неизвестный --output {output!r} (vault|stdout|telegram)")
+        raise typer.Exit(code=2)
     from kb_agent.core.digest import build_digest
     from kb_agent.processing.llm_client import LLMClient
     from kb_agent.storage.state import StateManager
@@ -184,8 +198,15 @@ def digest_command(
     state.init_db()
     llm = LLMClient(config)
     try:
-        path = build_digest(state, llm, config, period=period)
-        typer.echo(f"Дайджест сохранён: {path}")
+        try:
+            path = build_digest(state, llm, config, period=period, output=output)
+        except Exception as exc:
+            typer.echo(f"Ошибка формирования дайджеста: {exc}")
+            raise typer.Exit(code=1) from exc
+        if path is not None:
+            typer.echo(f"Дайджест сохранён: {path}")
+        elif output == "telegram":
+            typer.echo("Дайджест отправлен в Telegram")
     finally:
         state.close()
 
@@ -194,8 +215,18 @@ def digest_command(
     name="moc",
     help="Сформировать карту контента (MOC) всех заметок и сохранить в vault/MOC.md",
 )
-def moc_command() -> None:
-    """Формирует карту контента всех заметок и сохраняет в vault/MOC.md."""
+def moc_command(
+    topic: str = typer.Option(
+        None, "--topic", help="MOC только для одной темы -> vault/MOC/<тема>.md"
+    ),
+    all_topics: bool = typer.Option(
+        False, "--all", help="MOC по каждой теме -> vault/MOC/<тема>.md"
+    ),
+) -> None:
+    """Формирует карту контента (MOC); без флагов — общий vault/MOC.md."""
+    if topic and all_topics:
+        typer.echo("Ошибка: --topic и --all взаимоисключающи")
+        raise typer.Exit(code=2)
     from kb_agent.core.digest import build_moc
     from kb_agent.processing.llm_client import LLMClient
     from kb_agent.storage.state import StateManager
@@ -205,8 +236,14 @@ def moc_command() -> None:
     state.init_db()
     llm = LLMClient(config)
     try:
-        path = build_moc(state, llm, config)
-        typer.echo(f"MOC сохранён: {path}")
+        result = build_moc(state, llm, config, topic=topic, all_topics=all_topics)
+        if isinstance(result, list):
+            for path in result:
+                typer.echo(f"MOC сохранён: {path}")
+            if not result:
+                typer.echo("Заметок пока нет: MOC не создан.")
+        else:
+            typer.echo(f"MOC сохранён: {result}")
     finally:
         state.close()
 
@@ -225,12 +262,12 @@ def reindex_embeddings_command() -> None:
     config = load_config()
     state = StateManager(config.db_file)
     state.init_db()
-    engine = EmbeddingEngine()
+    engine = EmbeddingEngine(config=config)
     try:
         if not engine.is_available():
             typer.echo(
                 "semantic search недоступен: установите sentence-transformers "
-                "(pip install sentence-transformers)",
+                "(pip install '.[semantic]') или задайте KB_EMBEDDING_PROVIDER=ollama/openai",
                 err=True,
             )
             raise typer.Exit(code=1)

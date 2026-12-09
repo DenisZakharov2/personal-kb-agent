@@ -1,19 +1,25 @@
-"""Дайджест и MOC (Map of Content) для базы знаний (P1-A).
+"""Дайджест и MOC (Map of Content) для базы знаний (P1-A, доработка P4).
 
-Формирует markdown-дайджест за период и общую карту заметок, сохняя их
-в vault/Digests/YYYY-MM-DD.md и vault/MOC.md соответственно.
+Формирует markdown-дайджест за период и карту заметок: общий MOC.md
+(совместимость) либо per-topic MOC/<тема>.md. При недоступности LLM —
+детерминированный локальный fallback по заметкам. Каждый дайджест
+регистрируется в таблице digests.
 """
 
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from kb_agent.config import AppConfig
+import httpx
+
+from kb_agent.config import AppConfig, get_prompt_text
 from kb_agent.processing.llm_client import LLMClient
 from kb_agent.storage.state import StateManager
 from kb_agent.storage.vault import atomic_write_text
 from kb_agent.utils.logger import setup_logger
+from kb_agent.utils.slug import slugify
 
 logger = setup_logger("kb_agent.core.digest")
 
@@ -76,6 +82,21 @@ def _notes_to_markdown(notes: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def _grouped_notes_markdown(notes: list[dict], *, heading: str) -> str:
+    """Детерминированный fallback: заметки по темам со ссылками [[note_id]]."""
+    by_topic: dict[str, list[dict]] = {}
+    for note in notes:
+        by_topic.setdefault(str(note.get("topic") or "Общее"), []).append(note)
+    lines = [heading, "", f"Всего заметок: {len(notes)}.", ""]
+    for topic in sorted(by_topic):
+        lines.append(f"## {topic}")
+        for note in by_topic[topic]:
+            title = note.get("title") or "Без названия"
+            lines.append(f"- [[{note['note_id']}]] {title}")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def _save_to_vault(vault_path: Path, subdir: str, filename: str, content: str) -> Path:
     """Сохраняет содержимое в vault/<subdir>/<filename>."""
     target_dir = vault_path / subdir
@@ -85,28 +106,51 @@ def _save_to_vault(vault_path: Path, subdir: str, filename: str, content: str) -
     return target_path
 
 
+def send_telegram_message(
+    text: str,
+    config: AppConfig,
+    *,
+    transport: httpx.BaseTransport | None = None,
+) -> None:
+    """Отправляет текст ботом в настроенный чат (KB_TELEGRAM_BOT_TOKEN/CHAT_ID)."""
+    token = (getattr(config, "telegram_bot_token", "") or "").strip()
+    chat_id = (getattr(config, "telegram_chat_id", "") or "").strip()
+    if not token or not chat_id:
+        raise ValueError(
+            "Для --output telegram задайте KB_TELEGRAM_BOT_TOKEN и KB_TELEGRAM_CHAT_ID"
+        )
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    with httpx.Client(transport=transport, timeout=30.0) as client:
+        response = client.post(url, json={"chat_id": chat_id, "text": text})
+        response.raise_for_status()
+
+
 def build_digest(
     state: StateManager,
     llm: LLMClient,
     config: AppConfig,
     period: str = "daily",
-) -> str:
-    """Формирует дайджест заметок за период и сохраняет в vault/Digests/.
+    *,
+    output: str = "vault",
+) -> str | None:
+    """Формирует дайджест за период.
 
-    Возвращает путь к созданному файлу.
+    output: vault — файл в vault/Digests/ (возвращается путь); stdout —
+    печать в stdout; telegram — отправка боту (приватные заметки не включаются).
+    Каждый дайджест регистрируется в таблице digests.
     """
+    if output not in ("vault", "stdout", "telegram"):
+        raise ValueError(f"Неизвестный output дайджеста: {output!r}")
     date_from, date_to = _period_dates(period)
     notes = state.list_notes_by_period(
         date_from=date_from,
         date_to=date_to,
         include_archived=False,
-        include_private=True,
+        include_private=output != "telegram",
         limit=500,
     )
-
     notes_md = _notes_to_markdown(notes)
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-
     user_prompt = f"""Период: {period} ({date_from or "все время"} — {date_to or "все время"}).
 Всего заметок: {len(notes)}.
 
@@ -114,58 +158,57 @@ def build_digest(
 {notes_md}
 
 Составьте дайджест согласно инструкции выше."""
-
+    system_prompt = get_prompt_text("digest_prompt.md", config) or DIGEST_SYSTEM_PROMPT
     response = llm.complete(
         [
-            {"role": "system", "content": DIGEST_SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ],
         model=config.openai_model,
         temperature=config.openai_temperature,
         max_tokens=config.openai_max_tokens,
     )
-
     if response.error:
-        logger.warning("LLM ошибка при формировании дайджеста: %s", response.error)
-        digest_text = f"""# Дайджест ({period}, {today})
-
-Ошибка формирования дайджеста через LLM: {response.error}
-
-Заметок найдено: {len(notes)}.
-"""
+        logger.warning(
+            "LLM ошибка при формировании дайджеста: %s (локальный fallback)", response.error
+        )
+        digest_text = _grouped_notes_markdown(notes, heading=f"# Дайджест ({period}, {today})")
     else:
         digest_text = response.text or ""
+    content_hash = hashlib.sha256(digest_text.encode("utf-8")).hexdigest()
+
+    if output == "stdout":
+        print(digest_text)
+        state.save_digest(period, date_from, date_to, None, content_hash)
+        return None
+    if output == "telegram":
+        send_telegram_message(digest_text, config)
+        state.save_digest(period, date_from, date_to, None, content_hash)
+        logger.info("Дайджест отправлен в Telegram (%s заметок)", len(notes))
+        return None
 
     vault_path = Path(config.vault_dir) if config.vault_dir else Path(config.data_dir) / "vault"
     target_path = _save_to_vault(vault_path, "Digests", f"{today}.md", digest_text)
+    state.save_digest(period, date_from, date_to, str(target_path), content_hash)
     logger.info("Дайджест сохранён: %s", target_path)
     return str(target_path)
 
 
-def build_moc(
-    state: StateManager,
+def _moc_text(
     llm: LLMClient,
     config: AppConfig,
+    notes: list[dict],
+    *,
+    topic: str | None = None,
 ) -> str:
-    """Формирует карту контента (MOC) всех заметок и сохраняет в vault/MOC.md.
-
-    Возвращает путь к созданному файлу.
-    """
-    notes = state.list_notes_by_period(
-        include_archived=False,
-        include_private=True,
-        limit=1000,
-    )
-
     notes_md = _notes_to_markdown(notes)
-
-    user_prompt = f"""Всего заметок в базе: {len(notes)}.
+    scope = f"Тема: {topic}.\n" if topic else ""
+    user_prompt = f"""{scope}Всего заметок: {len(notes)}.
 
 Заметки:
 {notes_md}
 
 Составьте карту контента (MOC) согласно инструкции выше."""
-
     response = llm.complete(
         [
             {"role": "system", "content": MOC_SYSTEM_PROMPT},
@@ -175,19 +218,56 @@ def build_moc(
         temperature=config.openai_temperature,
         max_tokens=config.openai_max_tokens,
     )
-
     if response.error:
-        logger.warning("LLM ошибка при формировании MOC: %s", response.error)
-        moc_text = f"""# Карта контента (MOC)
+        logger.warning("LLM ошибка при формировании MOC: %s (локальный fallback)", response.error)
+        heading = f"# Map of Content: {topic}" if topic else "# Карта контента (MOC)"
+        return _grouped_notes_markdown(notes, heading=heading)
+    return response.text or ""
 
-Ошибка формирования MOC через LLM: {response.error}
 
-Заметок найдено: {len(notes)}.
-"""
-    else:
-        moc_text = response.text or ""
+def build_moc(
+    state: StateManager,
+    llm: LLMClient,
+    config: AppConfig,
+    *,
+    topic: str | None = None,
+    all_topics: bool = False,
+) -> str | list[str]:
+    """Формирует MOC.
 
+    Без параметров — совместимый одиночный vault/MOC.md по всем заметкам.
+    topic — vault/MOC/<тема>.md только для темы.
+    all_topics — по одному vault/MOC/<тема>.md на каждую тему.
+    Возвращает путь (str) или список путей.
+    """
+    notes = state.list_notes_by_period(
+        include_archived=False,
+        include_private=True,
+        limit=1000,
+    )
     vault_path = Path(config.vault_dir) if config.vault_dir else Path(config.data_dir) / "vault"
+
+    if topic:
+        topic_notes = [n for n in notes if str(n.get("topic") or "") == topic]
+        text = _moc_text(llm, config, topic_notes, topic=topic)
+        target_path = _save_to_vault(vault_path, "MOC", f"{slugify(topic)}.md", text)
+        logger.info("MOC темы сохранён: %s", target_path)
+        return str(target_path)
+
+    if all_topics:
+        topics = sorted(
+            {str(n.get("topic") or "").strip() for n in notes if str(n.get("topic") or "").strip()}
+        )
+        paths: list[str] = []
+        for current_topic in topics:
+            topic_notes = [n for n in notes if str(n.get("topic") or "") == current_topic]
+            text = _moc_text(llm, config, topic_notes, topic=current_topic)
+            target = _save_to_vault(vault_path, "MOC", f"{slugify(current_topic)}.md", text)
+            paths.append(str(target))
+        logger.info("MOC по темам сохранено файлов: %s", len(paths))
+        return paths
+
+    moc_text = _moc_text(llm, config, notes)
     target_path = _save_to_vault(vault_path, "", "MOC.md", moc_text)
     logger.info("MOC сохранён: %s", target_path)
     return str(target_path)

@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from kb_agent.config import AppConfig
+from kb_agent.core.embeddings import EmbeddingEngine
 from kb_agent.core.prompts import (
     DEFAULT_PROMPT_NAME,
     get_active_system_prompt,
@@ -332,6 +333,129 @@ class SearchEngine:
             cost_usd=0.0,
         )
         return response
+
+    def ask_with_sources(
+        self,
+        query: str,
+        *,
+        limit: int = 5,
+        alpha: float = 0.6,
+        include_private: bool = True,
+        embedding_engine: EmbeddingEngine | None = None,
+    ) -> dict:
+        """Вопрос → hybrid search → LLM-ответ с цитатами [[note_id|title]] (P4).
+
+        Без доступного embedding-движка откатывается к обычному FTS-поиску.
+        Возвращает {"query", "answer", "enough_data", "sources": [...]}.
+        """
+        engine = embedding_engine or EmbeddingEngine(config=self.config)
+        hits: list[dict] = []
+        if engine.is_available():
+            hits = engine.hybrid_search(
+                self.state,
+                query,
+                limit=limit,
+                min_similarity=0.0,
+                fts_limit=max(limit * 3, limit),
+                include_private=include_private,
+                alpha=alpha,
+            )
+        if hits:
+            results = [
+                SearchResult(
+                    note_id=str(hit["note_id"]),
+                    title=str(hit.get("title") or "Без названия"),
+                    tags=str(hit.get("tags") or ""),
+                    topic=str(hit.get("topic") or ""),
+                    content=str(hit.get("content") or ""),
+                    score=float(hit.get("score") or hit.get("similarity") or 0.0),
+                    snippet=str(hit.get("content") or "")[:SNIPPET_WINDOW],
+                    canonical_url=hit.get("canonical_url"),
+                    source_id=hit.get("source_id"),
+                    file_path=hit.get("file_path"),
+                    entities=list(hit.get("entities") or []),
+                    confidence=(
+                        float(hit["confidence"])
+                        if isinstance(hit.get("confidence"), (int, float))
+                        else None
+                    ),
+                )
+                for hit in hits
+            ]
+        else:
+            results = self.search(
+                query, limit=limit, include_private=include_private, generate_answer=False
+            ).results
+        sources = [
+            {
+                "note_id": r.note_id,
+                "title": r.title,
+                "topic": r.topic,
+                "tags": r.tags,
+                "score": r.score,
+                "canonical_url": r.canonical_url,
+            }
+            for r in results
+        ]
+        if not results:
+            return {
+                "query": query,
+                "answer": "В базе недостаточно данных по вашему запросу.",
+                "enough_data": False,
+                "sources": sources,
+            }
+        context_parts: list[str] = []
+        for r in results:
+            if self.llm.is_source_excluded(r.source_id):
+                continue
+            context_text = r.snippet or r.content[:SNIPPET_WINDOW]
+            context_parts.append(
+                f"--- Заметка: {r.title} (ID: {r.note_id}, теги: {r.tags}, score: {r.score:.2f}) ---\n{context_text}"
+            )
+        if not context_parts:
+            return {
+                "query": query,
+                "answer": (
+                    "В базе недостаточно данных по вашему запросу "
+                    "(найденные заметки исключены политикой redaction)."
+                ),
+                "enough_data": False,
+                "sources": sources,
+            }
+        default_system_prompt = (
+            "Вы — ассистент базы знаний. Отвечайте на вопрос пользователя, "
+            "используя ТОЛЬКО предоставленные ниже заметки. Отвечайте на русском языке. "
+            "Обязательно ссылайтесь на конкретные заметки в формате [[note_id|название]]. "
+            "Если информации в заметках недостаточно для ответа — честно скажите: "
+            "'В базе недостаточно данных'. Не придумывайте фактов."
+        )
+        system_prompt = get_active_system_prompt(self.state) or default_system_prompt
+        llm_response = self.llm.complete(
+            [
+                {"role": "system", "content": system_prompt},
+                {
+                    "role": "user",
+                    "content": (
+                        f"Вопрос пользователя: {query}\n\n"
+                        f"Найденные заметки:\n{chr(10).join(context_parts)}\n\n"
+                        "Напишите ответ со ссылками на заметки в формате [[note_id|название]]."
+                    ),
+                },
+            ]
+        )
+        if llm_response.error:
+            return {
+                "query": query,
+                "answer": f"Ошибка при формировании ответа: {llm_response.error}",
+                "enough_data": False,
+                "sources": sources,
+            }
+        return {
+            "query": query,
+            "answer": ensure_citations(llm_response.text or "", results),
+            "enough_data": True,
+            "sources": sources,
+        }
 
     def stream_answer(
         self, query: str, *, limit: int = 5, include_private: bool = True

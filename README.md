@@ -131,9 +131,12 @@ kb-agent update check
 
 # Дайджест новых заметок за период (daily/weekly/all) -> vault/Digests/
 kb-agent digest --period daily
+kb-agent digest --period weekly --output stdout    # или telegram (нужны KB_TELEGRAM_BOT_TOKEN/CHAT_ID)
 
-# Карта контента (MOC) всех заметок -> vault/MOC.md
+# Карта контента: общий MOC.md, одной темы или по всем темам -> vault/MOC/
 kb-agent moc
+kb-agent moc --topic "ИИ-агенты"
+kb-agent moc --all
 
 # Переиндексация эмбеддингов для семантического/гибридного поиска
 # (нужен extra: pip install -e ".[semantic]")
@@ -213,9 +216,11 @@ kb-agent mcp-serve
   - `kb_recall(query, limit, session_id, min_importance, include_kb)` — вспомнить факты (гибридный поиск: память + база знаний; ответ включает структурированный JSON-блок)
 - Семантический и гибридный поиск (нужен индекс `kb-agent reindex-embeddings`):
   - `kb_semantic_search(query, limit, min_similarity)` — поиск по embeddings, структурированный ответ с `relevance_reason`
-  - `kb_hybrid_search(query, limit, min_similarity, fts_limit)` — FTS5 + семантика
+  - `kb_hybrid_search(query, limit, min_similarity, fts_limit, alpha)` — FTS5 + семантика, `score = alpha·fts + (1−alpha)·cosine`
+  - `kb_ask_with_sources(query, limit, alpha)` — гибридный поиск + LLM-ответ с цитатами и источниками одним вызовом
   - Приватные заметки внешнему агенту через эти инструменты не выдаются
   - `kb_forget(memory_id)` — удалить факт из памяти
+  - `kb_summarize_session(session_id)` — суммаризация фактов сессии агента (сохраняется в сессию)
 - Граф знаний и качество (P3):
   - `kb_get_entity(name)` — заметки по сущности из структурированных фактов
   - `kb_graph_neighbors(note_id, depth)` — соседи по связям и общим сущностям

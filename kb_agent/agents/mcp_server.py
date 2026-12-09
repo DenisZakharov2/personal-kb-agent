@@ -39,6 +39,7 @@ from kb_agent.core.digest import build_digest, build_moc
 from kb_agent.core.embeddings import EmbeddingEngine
 from kb_agent.core.graph import graph_neighbors, write_graph_export
 from kb_agent.core.insights import InsightsEngine
+from kb_agent.core.memory import MemoryEngine
 from kb_agent.core.search import SearchEngine
 from kb_agent.processing.llm_client import LLMClient
 from kb_agent.sources.registry import SOURCE_TYPES, SourceRegistry, normalize_source
@@ -581,6 +582,10 @@ _LIST_TOOLS: list[Tool] = [
                     "type": "string",
                     "description": "Фильтр по сессии (опционально)",
                 },
+                "current_session_id": {
+                    "type": "string",
+                    "description": "Текущая сессия для приоритета её фактов (без жёсткого фильтра)",
+                },
                 "limit": {
                     "type": "integer",
                     "description": "Максимум результатов",
@@ -638,10 +643,20 @@ _LIST_TOOLS: list[Tool] = [
     ),
     _read_only_tool(
         "kb_moc",
-        "Сформировать карту контента (MOC) всех заметок и сохранить в vault/MOC.md. Возвращает путь к файлу.",
+        "Сформировать карту контента (MOC): общий vault/MOC.md, одной темы (topic) или по всем темам (all=true) в vault/MOC/. Возвращает путь(и).",
         {
             "type": "object",
-            "properties": {},
+            "properties": {
+                "topic": {
+                    "type": "string",
+                    "description": "Тема для MOC (без параметра — общий MOC)",
+                },
+                "all": {
+                    "type": "boolean",
+                    "description": "MOC по каждой теме отдельными файлами",
+                    "default": False,
+                },
+            },
             "additionalProperties": False,
         },
     ),
@@ -705,8 +720,56 @@ _LIST_TOOLS: list[Tool] = [
                     "minimum": 1,
                     "maximum": 100,
                 },
+                "alpha": {
+                    "type": "number",
+                    "description": "Вес FTS в комбинированной оценке score = alpha*fts + (1-alpha)*cosine",
+                    "default": 0.6,
+                    "minimum": 0.0,
+                    "maximum": 1.0,
+                },
             },
             "required": ["query"],
+            "additionalProperties": False,
+        },
+    ),
+    _read_only_tool(
+        "kb_ask_with_sources",
+        "Один вызов: вопрос → гибридный поиск (FTS+семантика) → LLM-ответ с цитатами [[note_id|title]] и списком источников. Приватные заметки не используются.",
+        {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Вопрос на естественном языке"},
+                "limit": {
+                    "type": "integer",
+                    "description": "Максимум заметок контекста",
+                    "default": 5,
+                    "minimum": 1,
+                    "maximum": 20,
+                },
+                "alpha": {
+                    "type": "number",
+                    "description": "Вес FTS в гибридной оценке (0.0-1.0)",
+                    "default": 0.6,
+                    "minimum": 0.0,
+                    "maximum": 1.0,
+                },
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+    ),
+    _write_tool(
+        "kb_summarize_session",
+        "Суммаризировать факты сессии агента через LLM и сохранить суммаризацию в agent_sessions.",
+        {
+            "type": "object",
+            "properties": {
+                "session_id": {
+                    "type": "string",
+                    "description": "Идентификатор сессии",
+                },
+            },
+            "required": ["session_id"],
             "additionalProperties": False,
         },
     ),
@@ -829,7 +892,7 @@ def _search_item_from_hit(hit: dict, relevance_reason: str) -> SearchItem:
         note_id=str(hit.get("note_id") or ""),
         title=hit.get("title") or "Без названия",
         snippet=str(content)[:500],
-        score=float(hit.get("similarity") or 0.0),
+        score=float(hit.get("score") or hit.get("similarity") or 0.0),
         source_id=hit.get("source_id"),
         canonical_url=hit.get("canonical_url"),
         file_path=hit.get("file_path"),
@@ -1371,12 +1434,17 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
             limit = max(1, min(limit, 20))
             min_importance = int(arguments.get("min_importance", 1) or 1)
             include_kb = arguments.get("include_kb", True)
-            memories = state.recall_memories(
-                query=query,
+            current_session_id = arguments.get("current_session_id") or None
+            # MemoryEngine: FTS-recall + семантический boost + приоритет текущей сессии.
+            recalled = MemoryEngine(state, embedding_engine=EmbeddingEngine(config=config)).recall(
+                query,
                 session_id=session_id,
+                current_session_id=current_session_id,
                 limit=limit,
                 min_importance=min_importance,
+                include_kb=bool(include_kb),
             )
+            memories = recalled["memories"]
             lines = [f"## Воспоминания по запросу: {query}", f"Найдено: {len(memories)}", ""]
             for m in memories:
                 tags = m.get("tags") or ""
@@ -1391,10 +1459,8 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
                     lines.append(f"    сессия: {m['session_id']}")
             if not memories:
                 lines.append("Воспоминаний не найдено.")
-            kb_hits = []
+            kb_hits = recalled["kb_notes"]
             if include_kb:
-                # Гибридный режим: дополнительно ищем в основной KB (публичные заметки).
-                kb_hits = state.search(query, limit=limit, include_private=False)
                 lines.append("")
                 lines.append(f"## Из базы знаний: {len(kb_hits)}")
                 for note in kb_hits:
@@ -1415,6 +1481,7 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
                         ],
                         "importance": m.get("importance"),
                         "session_id": m.get("session_id"),
+                        "semantic_score": m.get("semantic_score"),
                     }
                     for m in memories
                 ],
@@ -1450,16 +1517,26 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
                     f"Неизвестный период: {period}. Ожидается daily/weekly/all.",
                 )
             try:
-                path = build_digest(state, llm, config, period=period)
+                # MCP работает по stdio: stdout-вывод дайджеста запрещён (сломал бы протокол),
+                # через MCP — только файл в vault; stdout/telegram — через CLI.
+                path = build_digest(state, llm, config, period=period, output="vault")
                 return _ok_text(f"Дайджест сохранён: {path}")
             except Exception as exc:
                 logger.exception("Ошибка формирования дайджеста")
                 return _error_result("internal_error", f"Не удалось сформировать дайджест: {exc}")
 
         elif name == "kb_moc":
+            topic_arg = arguments.get("topic") or None
+            all_arg = bool(arguments.get("all", False))
+            if topic_arg and all_arg:
+                return _error_result("invalid_argument", "topic и all взаимоисключающи")
             try:
-                path = build_moc(state, llm, config)
-                return _ok_text(f"MOC сохранён: {path}")
+                moc_result = build_moc(state, llm, config, topic=topic_arg, all_topics=all_arg)
+                if isinstance(moc_result, list):
+                    lines = [f"MOC сохранено файлов: {len(moc_result)}"]
+                    lines.extend(f"- {item}" for item in moc_result)
+                    return _ok_text("\n".join(lines))
+                return _ok_text(f"MOC сохранён: {moc_result}")
             except Exception as exc:
                 logger.exception("Ошибка формирования MOC")
                 return _error_result("internal_error", f"Не удалось сформировать MOC: {exc}")
@@ -1472,7 +1549,7 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
             limit = max(1, min(limit, 50))
             min_similarity = float(arguments.get("min_similarity", 0.3) or 0.3)
             min_similarity = max(0.0, min(min_similarity, 1.0))
-            semantic_engine: EmbeddingEngine = EmbeddingEngine()
+            semantic_engine: EmbeddingEngine = EmbeddingEngine(config=config)
             if not semantic_engine.is_available():
                 return _error_result(
                     "internal_error",
@@ -1533,7 +1610,10 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
             min_similarity = max(0.0, min(min_similarity, 1.0))
             fts_limit = int(arguments.get("fts_limit", 20) or 20)
             fts_limit = max(1, min(fts_limit, 100))
-            hybrid_engine: EmbeddingEngine = EmbeddingEngine()
+            alpha_raw = arguments.get("alpha", 0.6)
+            alpha = float(alpha_raw) if alpha_raw is not None else 0.6
+            alpha = max(0.0, min(1.0, alpha))
+            hybrid_engine: EmbeddingEngine = EmbeddingEngine(config=config)
             if not hybrid_engine.is_available():
                 return _error_result(
                     "internal_error",
@@ -1548,6 +1628,7 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
                     min_similarity=min_similarity,
                     fts_limit=fts_limit,
                     include_private=False,
+                    alpha=alpha,
                 )
                 lines = [f"## Гибридный поиск: {query}", f"Найдено: {len(hybrid_results)}", ""]
                 hybrid_items: list[SearchItem] = []
@@ -1560,9 +1641,11 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
                     if hit.get("content"):
                         preview = hit["content"][:200].replace("\n", " ")
                         lines.append(f"  {preview}{'…' if len(hit['content']) > 200 else ''}")
-                    reason = f"гибридный поиск: search_type={stype}"
+                    reason = f"гибридный поиск (alpha={alpha}): search_type={stype}"
                     if sim is not None:
                         reason += f", cosine similarity={sim:.4f}"
+                    if hit.get("score") is not None:
+                        reason += f", score={float(hit['score']):.4f}"
                     hybrid_items.append(_search_item_from_hit(hit, reason))
                 if not hybrid_results:
                     lines.append("Заметок не найдено.")
@@ -1579,6 +1662,46 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
             except Exception as exc:
                 logger.exception("Ошибка гибридного поиска")
                 return _error_result("internal_error", f"Ошибка гибридного поиска: {exc}")
+
+        elif name == "kb_ask_with_sources":
+            query = arguments.get("query", "") or ""
+            if not query:
+                return _error_result("invalid_argument", "Поле 'query' обязательно")
+            limit = max(1, min(int(arguments.get("limit", 5) or 5), 20))
+            alpha_value = float(arguments.get("alpha", 0.6) or 0.0)
+            alpha_value = max(0.0, min(1.0, alpha_value))
+            ask_engine = SearchEngine(config, state, llm)
+            result = ask_engine.ask_with_sources(
+                query, limit=limit, alpha=alpha_value, include_private=False
+            )
+            lines = [f"## Вопрос: {query}", "", str(result.get("answer") or ""), ""]
+            sources_list = result.get("sources") or []
+            if sources_list:
+                lines.append("## Источники:")
+                for source in sources_list:
+                    lines.append(
+                        f"- [[{source['note_id']}|{source['title']}]] (score: {source['score']:.4f})"
+                    )
+            return (
+                [TextContent(type="text", text="\n".join(lines))],
+                result,
+            )
+
+        elif name == "kb_summarize_session":
+            session_id = str(arguments.get("session_id") or "").strip()
+            if not session_id:
+                return _error_result("invalid_argument", "Поле 'session_id' обязательно")
+            try:
+                summary_text = MemoryEngine(state, llm=llm).summarize_session(session_id)
+            except ValueError as exc:
+                return _error_result("invalid_argument", str(exc))
+            except Exception as exc:
+                logger.exception("Ошибка суммаризации сессии")
+                return _error_result("internal_error", f"Ошибка суммаризации сессии: {exc}")
+            return (
+                [TextContent(type="text", text=summary_text)],
+                {"session_id": session_id, "summary": summary_text},
+            )
 
         elif name == "kb_detect_contradictions":
             topic = arguments.get("topic") or None

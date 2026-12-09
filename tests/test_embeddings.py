@@ -335,6 +335,9 @@ class TestMcpSemanticStructuredOutput:
         seen: dict = {}
 
         class _FakeEngine:
+            def __init__(self, *args, **kwargs):
+                pass
+
             def is_available(self) -> bool:
                 return True
 
