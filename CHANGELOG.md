@@ -9,15 +9,27 @@
 
 ### Добавлено
 - RSS/Atom-источник (`sources/rss.py`) + зависимость `feedparser`
-- Источник локальных файлов (`sources/local_files.py`) для `.md`/`.txt`/`.markdown`
+- Источник локальных файлов (`sources/local_files.py`) для `.md`/`.txt`/`.markdown`/`.pdf`/`.docx`
+  (PDF — PyMuPDF, DOCX — python-docx), с игнором служебных каталогов и watch-режимом
 - Долговременная память агента: таблица `agent_memories`, MCP-инструменты `kb_remember` / `kb_recall` / `kb_forget`
 - Rate limiter в MCP-сервере (защита от DoS)
 - Усиленная защита от prompt injection (нормализация текста + русские паттерны)
 - Валидация URL для YouTube-источников
+- **Daily/Weekly Digest и MOC:** `kb-agent digest [--period daily|weekly|all]` и `kb-agent moc`
+  (vault/Digests/, vault/MOC.md), MCP-инструменты `kb_digest` / `kb_moc`
+- **Semantic/Hybrid Search:** таблица `note_embeddings`, `kb-agent reindex-embeddings`,
+  MCP-инструменты `kb_semantic_search` / `kb_hybrid_search`; модель
+  `intfloat/multilingual-e5-small` через extra `semantic` (sentence-transformers)
+- **Структурированные факты в суммаризации:** `SummaryData.entities`, `key_claims`,
+  `confidence` (валидация 0.0–1.0)
+- Структурированный вывод MCP: `kb_semantic_search` / `kb_hybrid_search` возвращают
+  SearchOutput с полем `relevance_reason`, `kb_recall` дополнен JSON-блоком фактов
 
 ### Исправлено
 - Корректная передача параметров в `StateManager.recall_memories` (ранее возможны ошибки SQL)
 - Миграция `published_at` в `raw_queue` для RSS
+- Приватность семантического поиска: `kb_semantic_search` / `kb_hybrid_search` больше
+  не выдают приватные заметки внешнему агенту (`include_private=False`, как в `kb_search`)
 
 ### Изменено
 - Документация (README, SKILL.md) обновлена под новые источники и инструменты памяти

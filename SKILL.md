@@ -1,7 +1,7 @@
 ---
 name: kb-agent
 description: "Локальный ИИ-агент для базы знаний в Obsidian. Собирает материалы из Telegram, YouTube, RSS-фидов и локальных папок, суммаризирует через LLM, предоставляет поиск через FTS5, долговременную память и MCP-доступ."
-version: "0.2.0"
+version: "0.3.0"
 ---
 
 # Навык kb-agent для внешних ИИ-агентов (Этап 4)
@@ -24,7 +24,7 @@ kb-agent mcp-serve
 
 ### Read-only (доступны сразу)
 
-**Инструменты чтения:** `kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`, `kb_recall`.
+**Инструменты чтения:** `kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`, `kb_recall`, `kb_semantic_search`, `kb_hybrid_search`, `kb_digest`, `kb_moc`.
 
 #### kb_search
 Поиск по заметкам базы знаний через FTS5 с пагинацией.

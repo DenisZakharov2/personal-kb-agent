@@ -166,11 +166,15 @@ class EmbeddingEngine:
         query: str,
         limit: int = 10,
         min_similarity: float = 0.3,
+        include_private: bool = True,
     ) -> list[dict]:
         """Семантический поиск заметок по запросу.
 
         Возвращает список заметок с полями: note_id, title, tags, topic,
         content, similarity, source_id, canonical_url, file_path, model.
+
+        ``include_private=False`` исключает приватные заметки (нужно для
+        внешнего MCP-агента, см. 6.2).
         """
         result = self.embed(query)
         if result is None:
@@ -180,6 +184,7 @@ class EmbeddingEngine:
             query_embedding=result.embedding,
             limit=limit,
             min_similarity=min_similarity,
+            include_private=include_private,
         )
 
     def hybrid_search(
@@ -189,6 +194,7 @@ class EmbeddingEngine:
         limit: int = 10,
         min_similarity: float = 0.3,
         fts_limit: int = 20,
+        include_private: bool = True,
     ) -> list[dict]:
         """Гибридный поиск: FTS5 + семантический, объединённые по note_id.
 
@@ -201,7 +207,7 @@ class EmbeddingEngine:
             query,
             limit=fts_limit,
             include_archived=False,
-            include_private=True,
+            include_private=include_private,
         )
 
         # Семантическая часть
@@ -210,6 +216,7 @@ class EmbeddingEngine:
             query,
             limit=limit,
             min_similarity=min_similarity,
+            include_private=include_private,
         )
 
         # Объединяем: FTS5 результаты первыми, затем семантические новые.

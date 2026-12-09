@@ -176,6 +176,26 @@ class TestMcpMemoryTools:
         assert "удалён" in "".join(t.text for t in r)
         assert state.forget_memory(memory_id) is False
 
+    def test_kb_recall_includes_structured_json_block(self, config, state, monkeypatch):
+        """kb_recall добавляет машинно-читаемый JSON-блок с полями фактов."""
+        import json
+
+        monkeypatch.setattr(mcp_server_mod, "load_config", lambda: config)
+        memory_id = state.add_memory(
+            content="Пользователь пишет на Python", tags="код,python", importance=4
+        )
+        r = asyncio.run(handle_call_tool("kb_recall", {"query": "Python"}))
+        text = "".join(t.text for t in r)
+        assert "```json" in text
+        payload = json.loads(text.split("```json", 1)[1].split("```", 1)[0])
+        assert payload["query"] == "Python"
+        assert len(payload["memories"]) == 1
+        memory = payload["memories"][0]
+        assert memory["memory_id"] == memory_id
+        assert memory["content"] == "Пользователь пишет на Python"
+        assert memory["tags"] == ["код", "python"]
+        assert memory["importance"] == 4
+
     def test_kb_recall_requires_query(self, config, state, monkeypatch):
         monkeypatch.setattr(mcp_server_mod, "load_config", lambda: config)
         r = asyncio.run(handle_call_tool("kb_recall", {}))
