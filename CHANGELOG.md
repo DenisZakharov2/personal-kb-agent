@@ -20,6 +20,11 @@
 - **Semantic/Hybrid Search:** таблица `note_embeddings`, `kb-agent reindex-embeddings`,
   MCP-инструменты `kb_semantic_search` / `kb_hybrid_search`; модель
   `intfloat/multilingual-e5-small` через extra `semantic` (sentence-transformers)
+- **Optional-задачи внутри пунктов:** LLM-as-judge второй проверки prompt injection
+  (`KB_LLM_JUDGE_ENABLED`, fail-open при недоступности judge), map-reduce суммаризация
+  длинных источников (>12000 символов: части → синтез, fallback — слияние без LLM),
+  авто-суммаризация сессий агента по порогу новых фактов в pipeline и `kb-agent summarize-sessions`
+  (миграция 32, `summarized_count`), многострочные значения в парсере `.env`
 - **Optional-добивка roadmap:** pending-слияния заметок (`merge_notes`, миграция 31; CLI
   `update suggest-merges --pending`, MCP `kb_propose_merge`), EN-промпты суммаризации/ответов/
   дайджеста с выбором по языку источника, русский стемминг поисковых запросов (FTS5 prefix),

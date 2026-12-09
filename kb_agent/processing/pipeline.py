@@ -201,6 +201,21 @@ class Pipeline:
         except Exception as exc:  # noqa: BLE001
             logger.warning("Очистка истёкших фактов памяти пропущена: %s", exc)
 
+        # Авто-суммаризация сессий агента с накопившимися фактами (P4-optional).
+        try:
+            from kb_agent.core.memory import MemoryEngine
+
+            min_new = int(getattr(self.config, "session_summary_min_messages", 20) or 0)
+            if min_new > 0:
+                memory_engine = MemoryEngine(self.state, llm=self.llm)
+                for session in self.state.list_sessions():
+                    if memory_engine.summarize_session_if_needed(
+                        str(session["session_id"]), min_new_messages=min_new
+                    ):
+                        logger.info("Авто-суммаризация сессии %s выполнена", session["session_id"])
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Авто-суммаризация сессий пропущена: %s", exc)
+
         collection_errors = list(collection.errors or [])
         processing_failed = digest.get("failed", 0)
         ok = not collection_errors and processing_failed == 0

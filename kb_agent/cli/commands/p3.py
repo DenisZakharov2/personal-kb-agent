@@ -23,6 +23,44 @@ from kb_agent.utils.logger import setup_logger
 logger = setup_logger("kb_agent.commands.p3")
 
 
+def summarize_sessions_command(
+    min_new: int = typer.Option(
+        None, "--min-new", help="Мин. новых фактов для суммаризации (по умолчанию из конфига)"
+    ),
+    json_output: bool = typer.Option(
+        False, "--json", "-j", help="Вывести результат в формате JSON"
+    ),
+) -> None:
+    """Авто-суммаризация сессий агента с накопившимися фактами."""
+    from kb_agent.core.memory import MemoryEngine
+    from kb_agent.processing.llm_client import LLMClient
+
+    config = load_config()
+    state = StateManager(config.db_file)
+    try:
+        state.init_db()
+        threshold = (
+            min_new
+            if min_new is not None
+            else int(getattr(config, "session_summary_min_messages", 20) or 0)
+        )
+        engine = MemoryEngine(state, llm=LLMClient(config))
+        summarized: list[str] = []
+        for session in state.list_sessions():
+            if engine.summarize_session_if_needed(
+                str(session["session_id"]), min_new_messages=threshold
+            ):
+                summarized.append(str(session["session_id"]))
+        if json_output:
+            _output_json({"summarized": summarized, "min_new": threshold})
+        else:
+            typer.echo(f"Суммаризировано сессий: {len(summarized)}")
+            for session_id in summarized:
+                typer.echo(f"- {session_id}")
+    finally:
+        state.close()
+
+
 def metrics_command(
     json_output: bool = typer.Option(
         False, "--json", "-j", help="Вывести результат в формате JSON"
