@@ -162,7 +162,7 @@ def digest_command(
     from kb_agent.storage.state import StateManager
 
     config = load_config()
-    state = StateManager(config.db_path)
+    state = StateManager(config.db_file)
     state.init_db()
     llm = LLMClient(config)
     try:
@@ -183,7 +183,7 @@ def moc_command() -> None:
     from kb_agent.storage.state import StateManager
 
     config = load_config()
-    state = StateManager(config.db_path)
+    state = StateManager(config.db_file)
     state.init_db()
     llm = LLMClient(config)
     try:
