@@ -132,6 +132,7 @@ kb-agent update check
 # Дайджест новых заметок за период (daily/weekly/all) -> vault/Digests/
 kb-agent digest --period daily
 kb-agent digest --period weekly --output stdout    # или telegram (нужны KB_TELEGRAM_BOT_TOKEN/CHAT_ID)
+# Scheduled-дайджест: KB_DIGEST_ENABLED=true + KB_DIGEST_SCHEDULE=daily|weekly|all — в конце `process run`, если за сегодня ещё нет
 
 # Карта контента: общий MOC.md, одной темы или по всем темам -> vault/MOC/
 kb-agent moc
@@ -155,7 +156,7 @@ kb-agent detect-contradictions --topic "ИИ-агенты"
 kb-agent export-graph --format obsidian
 
 # P3: предложения по слиянию похожих заметок
-kb-agent update suggest-merges
+kb-agent update suggest-merges   # pipeline также сам создаёт pending-подсказки слияний для новых заметок (применение — kb-agent confirm)
 
 # P3: ask с потоковым выводом и без списка источников
 kb-agent ask "Что накопилось по ИИ?" --stream --no-with-sources
@@ -222,6 +223,7 @@ kb-agent mcp-serve
 - Искать по вашим заметкам: `kb_search("ИИ-агенты")`
 - Читать содержимое заметки: `kb_get_note("note_id")`
 - Получать инсайты: `kb_get_insights()`
+- Смотреть метрики базы: `kb_metrics()` — снимок в `structuredContent` (read-only)
 - Предлагать изменения источников и профиля: `kb_add_source(...)` → подтверждение через `kb-agent confirm <change_id>`
 - Работать с долговременной памятью:
   - `kb_remember(content, tags, importance, session_id, ttl_days)` — сохранить факт
@@ -290,6 +292,7 @@ kb-agent mcp-serve
 3. **Суммаризация** — LLM перестраивает сырой текст в структурированную заметку (суть, идеи, инструменты, выводы, теги)
 4. **Запись** — заметка сохраняется в тематическую папку vault с YAML frontmatter
 5. **Индексация** — заметка добавляется в FTS5-индекс для поиска
+   После индексации pipeline ищет похожие существующие заметки и создаёт pending-подсказки слияний (`merge_notes`, без дублей) — применяются только через `kb-agent confirm`
 6. **Каталог** — `Каталог.md` пересобирается автоматически
 7. **Дайджест** — `Дайджест.md` в vault со статистикой запуска
 
