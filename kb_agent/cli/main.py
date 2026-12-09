@@ -45,6 +45,7 @@ from kb_agent.cli.commands.process import (
 )
 from kb_agent.cli.commands.self_improve import app as self_improve_app
 from kb_agent.cli.commands.sources import app as sources_app
+from kb_agent.config import load_config
 
 app = typer.Typer(
     help="AI-агент для персональной базы знаний",
@@ -140,6 +141,56 @@ app.command(name="backup", help="Экспорт SQLite + vault в zip-архив
 from kb_agent.cli.commands.import_cmd import import_command
 
 app.command(name="import", help=import_command.__doc__)(import_command)
+
+
+# Дата digest и MOC (P1-A).
+@app.command(
+    name="digest",
+    help="Сформировать дайджест заметок за период и сохранить в vault/Digests/",
+)
+def digest_command(
+    period: str = typer.Option(
+        "daily",
+        "--period",
+        "-p",
+        help="Период: daily / weekly / all",
+    ),
+) -> None:
+    """Формирует дайджест заметок за период через LLM и сохраняет в vault/Digests/YYYY-MM-DD.md."""
+    from kb_agent.core.digest import build_digest
+    from kb_agent.processing.llm_client import LLMClient
+    from kb_agent.storage.state import StateManager
+
+    config = load_config()
+    state = StateManager(config.db_path)
+    state.init_db()
+    llm = LLMClient(config)
+    try:
+        path = build_digest(state, llm, config, period=period)
+        typer.echo(f"Дайджест сохранён: {path}")
+    finally:
+        state.close()
+
+
+@app.command(
+    name="moc",
+    help="Сформировать карту контента (MOC) всех заметок и сохранить в vault/MOC.md",
+)
+def moc_command() -> None:
+    """Формирует карту контента всех заметок и сохраняет в vault/MOC.md."""
+    from kb_agent.core.digest import build_moc
+    from kb_agent.processing.llm_client import LLMClient
+    from kb_agent.storage.state import StateManager
+
+    config = load_config()
+    state = StateManager(config.db_path)
+    state.init_db()
+    llm = LLMClient(config)
+    try:
+        path = build_moc(state, llm, config)
+        typer.echo(f"MOC сохранён: {path}")
+    finally:
+        state.close()
 
 
 if __name__ == "__main__":

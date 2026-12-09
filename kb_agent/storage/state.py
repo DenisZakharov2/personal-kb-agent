@@ -1351,6 +1351,56 @@ class StateManager:
         )
         conn.commit()
 
+    def list_notes_by_period(
+        self,
+        *,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        include_archived: bool = False,
+        include_private: bool = True,
+        limit: int = 500,
+        offset: int = 0,
+    ) -> list[dict]:
+        """Возвращает заметки за период, упорядоченные по created_at.
+
+        Не использует FTS5 — подходит для выборки всех заметок за дату
+        без поискового запроса (для дайджеста и MOC).
+        """
+        conn = self.connect()
+        conditions: list[str] = []
+        params: list[object] = []
+        if date_from is not None:
+            conditions.append("date(n.created_at) >= date(?)")
+            params.append(date_from)
+        if date_to is not None:
+            conditions.append("date(n.created_at) <= date(?)")
+            params.append(date_to)
+        if not include_archived:
+            conditions.append("(n.is_archived = 0 OR n.is_archived IS NULL)")
+        if not include_private:
+            conditions.append("(n.is_private = 0 OR n.is_private IS NULL)")
+        where_clause = ""
+        if conditions:
+            where_clause = "WHERE " + " AND ".join(conditions)
+        try:
+            rows = conn.execute(
+                f"""
+                SELECT n.note_id, n.title, n.tags, n.topic, n.source_id,
+                       n.external_id, n.canonical_url, n.file_path,
+                       n.created_at, n.updated_at, f.content
+                FROM notes n
+                LEFT JOIN notes_fts f ON f.note_id = n.note_id
+                {where_clause}
+                ORDER BY n.created_at DESC, n.note_id DESC
+                LIMIT ? OFFSET ?
+                """,
+                (*params, limit, offset),
+            ).fetchall()
+        except sqlite3.OperationalError as exc:
+            logger.warning("Ошибка выборки заметок за период: %s", exc)
+            return []
+        return [dict(row) for row in rows]
+
     def add_feedback(self, note_id: str, score: int, comment: str) -> int:
         conn = self.connect()
         cur = conn.execute(
