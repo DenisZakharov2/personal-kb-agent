@@ -34,6 +34,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from kb_agent import __version__
 from kb_agent.config import AppConfig, load_config
+from kb_agent.core.digest import build_digest, build_moc
 from kb_agent.core.insights import InsightsEngine
 from kb_agent.core.search import SearchEngine
 from kb_agent.processing.llm_client import LLMClient
@@ -604,6 +605,31 @@ _LIST_TOOLS: list[Tool] = [
                 },
             },
             "required": ["memory_id"],
+            "additionalProperties": False,
+        },
+    ),
+    _read_only_tool(
+        "kb_digest",
+        "Сформировать дайджест заметок за период (daily/weekly/all) и сохранить в vault/Digests/. Возвращает путь к файлу.",
+        {
+            "type": "object",
+            "properties": {
+                "period": {
+                    "type": "string",
+                    "description": "Период: daily / weekly / all",
+                    "default": "daily",
+                    "enum": ["daily", "weekly", "all"],
+                },
+            },
+            "additionalProperties": False,
+        },
+    ),
+    _read_only_tool(
+        "kb_moc",
+        "Сформировать карту контента (MOC) всех заметок и сохранить в vault/MOC.md. Возвращает путь к файлу.",
+        {
+            "type": "object",
+            "properties": {},
             "additionalProperties": False,
         },
     ),
@@ -1194,6 +1220,28 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
             if deleted:
                 return _ok_text(f"Факт {target_id} удалён из памяти.")
             return _error_result("not_found", f"Факт с memory_id={target_id} не найден")
+
+        elif name == "kb_digest":
+            period = arguments.get("period", "daily") or "daily"
+            if period not in ("daily", "weekly", "all"):
+                return _error_result(
+                    "invalid_argument",
+                    f"Неизвестный период: {period}. Ожидается daily/weekly/all.",
+                )
+            try:
+                path = build_digest(state, llm, config, period=period)
+                return _ok_text(f"Дайджест сохранён: {path}")
+            except Exception as exc:
+                logger.exception("Ошибка формирования дайджеста")
+                return _error_result("internal_error", f"Не удалось сформировать дайджест: {exc}")
+
+        elif name == "kb_moc":
+            try:
+                path = build_moc(state, llm, config)
+                return _ok_text(f"MOC сохранён: {path}")
+            except Exception as exc:
+                logger.exception("Ошибка формирования MOC")
+                return _error_result("internal_error", f"Не удалось сформировать MOC: {exc}")
 
         else:
             return _error_result("unknown_tool", f"Неизвестный инструмент: {name}")
