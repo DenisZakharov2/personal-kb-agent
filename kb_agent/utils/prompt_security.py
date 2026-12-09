@@ -61,7 +61,7 @@ class PromptScanner:
     def scan(self, text: str) -> tuple[bool, list[str]]:
         """Проверяет текст на инъекции.
 
-        Возвращает (True, []) если текста безопасен,
+        Возвращает (True, []) если текст безопасен,
         (False, [описания совпадений]) если найдены паттерны инъекций.
         """
         normalized = normalize_for_scan(text or "")
