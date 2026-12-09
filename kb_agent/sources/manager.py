@@ -6,13 +6,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from kb_agent.config import AppConfig, load_config
 from kb_agent.sources.local_files import collect_local_files_source
-from kb_agent.sources.registry import SourceConfig, SourceRegistry
+from kb_agent.sources.registry import (
+    SourceConfig,
+    SourceRegistry,
+    discover_source_plugins,
+)
 from kb_agent.sources.rss import collect_rss_source
 from kb_agent.sources.telegram import collect_telegram_source
+from kb_agent.sources.web import collect_web_source
 from kb_agent.sources.youtube import collect_youtube_source
 from kb_agent.storage.state import StateManager
 from kb_agent.utils.logger import setup_logger
@@ -127,7 +133,53 @@ class SourceManager:
                 watch_dir=source.url,
                 limit=limit,
             )
+        if source.type == "web":
+            return collect_web_source(
+                self.state,
+                source_id=source.id,
+                url=source.url,
+                limit=limit,
+            )
+        collectors = discover_source_plugins()
+        if source.type in collectors:
+            return _call_plugin_collect(
+                collectors[source.type], self.state, source.id, source.url, limit
+            )
         raise ValueError(f"Неподдерживаемый тип источника: {source.type}")
+
+
+def _call_plugin_collect(
+    collect: Callable[..., dict], state: StateManager, source_id: str, url: str, limit: int
+) -> dict:
+    """Вызывает плагинный сборщик, передавая только параметры его сигнатуры."""
+    import inspect
+
+    available = {
+        "state": state,
+        "state_": state,
+        "db": state,
+        "source_id": source_id,
+        "url": url,
+        "channel": url,
+        "feed_url": url,
+        "watch_dir": url,
+        "limit": limit,
+    }
+    try:
+        params = inspect.signature(collect).parameters
+    except (TypeError, ValueError):
+        return collect(state, source_id=source_id, url=url, limit=limit)
+    if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return collect(**available)
+    kwargs = {name: available[name] for name in params if name in available}
+    positional = [
+        p
+        for name, p in params.items()
+        if name not in kwargs
+        and p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    ]
+    args = [available[p.name] for p in positional if p.name in available]
+    return collect(*args, **kwargs)
 
 
 def run_collection(

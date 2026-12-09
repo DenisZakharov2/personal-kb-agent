@@ -138,6 +138,18 @@ kb-agent moc
 # Переиндексация эмбеддингов для семантического/гибридного поиска
 # (нужен extra: pip install -e ".[semantic]")
 kb-agent reindex-embeddings
+
+# P3: противоречия между заметками (LLM) -> связи contradicts в note_links
+kb-agent detect-contradictions --topic "ИИ-агенты"
+
+# P3: экспорт графа знаний (json или obsidian Markdown с wikilinks)
+kb-agent export-graph --format obsidian
+
+# P3: предложения по слиянию похожих заметок
+kb-agent update suggest-merges
+
+# P3: ask с потоковым выводом и без списка источников
+kb-agent ask "Что накопилось по ИИ?" --stream --no-with-sources
 ```
 
 ### 6. Управление источниками
@@ -155,8 +167,11 @@ kb-agent sources add youtube https://youtube.com/@novyykanal
 # Добавить RSS-фид
 kb-agent sources add rss https://example.com/feed.xml
 
-# Добавить папку с локальными файлами (.md, .markdown, .txt)
+# Добавить папку с локальными файлами (.md, .markdown, .txt, .pdf, .docx)
 kb-agent sources add local_files /home/user/Documents/notes
+
+# Добавить web-страницу (основной текст статьи извлекается автоматически)
+kb-agent sources add web https://example.com/article
 
 # Включить/выключить источник
 kb-agent sources enable tg_ragnarokzone
@@ -201,6 +216,11 @@ kb-agent mcp-serve
   - `kb_hybrid_search(query, limit, min_similarity, fts_limit)` — FTS5 + семантика
   - Приватные заметки внешнему агенту через эти инструменты не выдаются
   - `kb_forget(memory_id)` — удалить факт из памяти
+- Граф знаний и качество (P3):
+  - `kb_get_entity(name)` — заметки по сущности из структурированных фактов
+  - `kb_graph_neighbors(note_id, depth)` — соседи по связям и общим сущностям
+  - `kb_detect_contradictions(topic)` — найти противоречия и записать связи `contradicts`
+  - `kb_export_graph(format)` — экспорт графа в `vault/Graph/`
 
 ---
 

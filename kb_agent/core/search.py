@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from kb_agent.config import AppConfig
@@ -52,6 +53,10 @@ class SearchResult:
     # Метка приватности / чувствительности (6.2)
     is_private: bool = False
     sensitivity: str = "public"
+    # Структурированные факты (P2-D/P3)
+    entities: list[str] = field(default_factory=list)
+    key_claims: list[str] = field(default_factory=list)
+    confidence: float | None = None
 
 
 @dataclass
@@ -195,9 +200,11 @@ class SearchEngine:
             # Переводим в score 0.0-1.0: score = |rank| / (1 + |rank|).
             # Это монотонно возрастающая функция от |rank|, сохраняющая порядок.
             raw_rank = abs(float(rank)) if isinstance(rank, (int, float)) else 0.0
-            score = round(raw_rank / (1.0 + raw_rank), 4) if raw_rank > 0 else 0.0
+            # 6 знаков: на малых базах bm25 rank ~1e-6, округление до 4 обнуляет score.
+            score = round(raw_rank / (1.0 + raw_rank), 6) if raw_rank > 0 else 0.0
             content = row.get("content", "") or ""
             snippet, snippet_offset = _make_snippet(content, query_terms)
+            facts = self.state.get_note_facts(row["note_id"])
             results.append(
                 SearchResult(
                     note_id=row["note_id"],
@@ -216,8 +223,20 @@ class SearchEngine:
                     revision=row.get("revision"),
                     is_private=bool(row.get("is_private", 0)),
                     sensitivity="private" if row.get("is_private") else "public",
+                    entities=[e["name"] for e in facts["entities"]],
+                    key_claims=facts["key_claims"],
+                    confidence=facts["confidence"],
                 )
             )
+
+        # Feedback-weighted retrieval (P3): score *= (0.7 + 0.3 * avg/5);
+        # без оценок — нейтральный множитель 0.85, порядок не меняется.
+        averages = self.state.get_feedback_averages([r.note_id for r in results])
+        if averages:
+            for result in results:
+                normalized = averages.get(result.note_id, 2.5) / 5.0
+                result.score = round(result.score * (0.7 + 0.3 * normalized), 6)
+            results.sort(key=lambda r: -r.score)
 
         response = SearchResponse(query=query, results=results)
 
@@ -314,15 +333,97 @@ class SearchEngine:
         )
         return response
 
+    def stream_answer(
+        self, query: str, *, limit: int = 5, include_private: bool = True
+    ) -> Iterator[str]:
+        """Потоковый ответ на вопрос: yield кусочков LLM-ответа с цитатами.
 
-def format_search_response(question: str, response: SearchResponse) -> str:
+        Результат поиска сохраняется в ``self.last_stream_response`` для
+        вывода источников вызывающим кодом.
+        """
+        response = self.search(
+            query, limit=limit, include_private=include_private, generate_answer=False
+        )
+        self.last_stream_response = response
+        if not response.results:
+            yield "В базе недостаточно данных по вашему запросу."
+            return
+        context_parts: list[str] = []
+        for r in response.results:
+            if self.llm.is_source_excluded(r.source_id):
+                continue
+            context_text = r.snippet or r.content[:SNIPPET_WINDOW]
+            context_parts.append(
+                f"--- Заметка: {r.title} (ID: {r.note_id}, теги: {r.tags}, score: {r.score:.2f}) ---\n{context_text}"
+            )
+        if not context_parts:
+            yield "В базе недостаточно данных по вашему запросу."
+            return
+        default_system_prompt = (
+            "Вы — ассистент базы знаний. Отвечайте на вопрос пользователя, "
+            "используя ТОЛЬКО предоставленные ниже заметки. Отвечайте на русском языке. "
+            "Обязательно ссылайтесь на конкретные заметки в формате [[note_id|название]]. "
+            "Если информации в заметках недостаточно для ответа — честно скажите: "
+            "'В базе недостаточно данных'. Не придумывайте фактов."
+        )
+        system_prompt = get_active_system_prompt(self.state) or default_system_prompt
+        user_prompt = (
+            f"Вопрос пользователя: {query}\n\n"
+            f"Найденные заметки:\n{chr(10).join(context_parts)}\n\n"
+            "Напишите ответ со ссылками на заметки в формате [[note_id|название]]."
+        )
+        parts: list[str] = []
+        complete_stream = getattr(self.llm, "complete_stream", None)
+        if complete_stream is None:
+            llm_response = self.llm.complete(
+                [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ]
+            )
+            if llm_response.error:
+                yield f"Ошибка при формировании ответа: {llm_response.error}"
+                return
+            parts.append(llm_response.text or "")
+            yield llm_response.text or ""
+        else:
+            for chunk in complete_stream(
+                [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ]
+            ):
+                parts.append(chunk)
+                yield chunk
+        full = "".join(parts)
+        cited = ensure_citations(full, response.results)
+        if cited != full:
+            yield cited[len(full) :]
+
+
+def ensure_citations(answer: str, results: list[SearchResult]) -> str:
+    """Гарантирует цитаты [[note_id|title]] в ответе (P3 improved ask)."""
+    if not answer or not results:
+        return answer
+    if any(r.note_id in answer for r in results):
+        return answer
+    suffix = "\n\nИсточники: " + "; ".join(f"[[{r.note_id}|{r.title}]]" for r in results)
+    return answer.rstrip() + suffix
+
+
+def format_search_response(
+    question: str, response: SearchResponse, *, include_sources: bool = True
+) -> str:
     """Форматирует результат поиска в текст для CLI (без повторного вызова LLM)."""
     lines: list[str] = []
     lines.append(f"## Вопрос: {question}")
     lines.append("")
-    lines.append(response.answer or "В базе недостаточно данных.")
+    answer = response.answer or "В базе недостаточно данных."
+    if response.enough_data and response.results:
+        answer = ensure_citations(answer, response.results)
+    lines.append(answer)
     lines.append("")
-    if response.sources:
+    if include_sources and response.sources:
         lines.append("## Источники:")
         for src in response.sources:
             lines.append(f"- {src}")

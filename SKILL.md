@@ -24,7 +24,7 @@ kb-agent mcp-serve
 
 ### Read-only (доступны сразу)
 
-**Инструменты чтения:** `kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`, `kb_recall`, `kb_semantic_search`, `kb_hybrid_search`, `kb_digest`, `kb_moc`.
+**Инструменты чтения:** `kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`, `kb_recall`, `kb_semantic_search`, `kb_hybrid_search`, `kb_digest`, `kb_moc`, `kb_get_entity`, `kb_graph_neighbors`.
 
 #### kb_search
 Поиск по заметкам базы знаний через FTS5 с пагинацией.
@@ -78,6 +78,8 @@ kb-agent mcp-serve
 - `kb_reject_proposal` — `proposal_id`, `reason` (необязательно)
 - `kb_remember` — `content` (строка, обязательный), `tags` (массив строк), `importance` (1–5), `session_id`, `ttl_days`
 - `kb_forget` — `memory_id` (строка, обязательный)
+- `kb_detect_contradictions` — `topic` (необязательно): найти противоречия LLM и записать связи `contradicts`
+- `kb_export_graph` — `format` (`json`|`obsidian`, по умолчанию json): экспорт графа в vault/Graph/
 
 ## Пример использования (Cursor / Claude Code)
 Добавьте в `.cursor/mcp.json`:

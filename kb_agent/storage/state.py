@@ -405,6 +405,47 @@ _SCHEMA = [
         CREATE INDEX IF NOT EXISTS idx_note_embeddings_model ON note_embeddings(model);
         """,
     ),
+    (
+        27,
+        """
+        DROP TABLE IF EXISTS sources_old;
+        ALTER TABLE sources RENAME TO sources_old;
+        CREATE TABLE sources (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source_id TEXT UNIQUE NOT NULL,
+            source_type TEXT NOT NULL,
+            channel TEXT NOT NULL,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            added_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+            is_private INTEGER NOT NULL DEFAULT 0
+        );
+        INSERT INTO sources (id, source_id, source_type, channel, enabled, added_at, updated_at, is_private)
+        SELECT id, source_id, source_type, channel, enabled, added_at, updated_at, is_private
+        FROM sources_old;
+        DROP TABLE sources_old;
+        """,
+    ),
+    (
+        28,
+        """
+        CREATE TABLE IF NOT EXISTS entities (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            type TEXT,
+            canonical_name TEXT NOT NULL,
+            UNIQUE(name, type)
+        );
+        CREATE TABLE IF NOT EXISTS note_entities (
+            note_id TEXT NOT NULL,
+            entity_id INTEGER NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+            PRIMARY KEY (note_id, entity_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_note_entities_entity ON note_entities(entity_id);
+        ALTER TABLE notes ADD COLUMN key_claims TEXT;
+        ALTER TABLE notes ADD COLUMN confidence REAL;
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = max(v for v, _ in _SCHEMA)
@@ -1265,7 +1306,8 @@ class StateManager:
                 f"""
                 SELECT f.note_id, f.title, f.tags, f.topic, f.content, f.rank,
                        n.canonical_url, n.source_id, n.external_id, n.file_path,
-                       n.content_hash, n.revision, n.is_private, n.is_archived
+                       n.content_hash, n.revision, n.is_private, n.is_archived,
+                       n.key_claims, n.confidence
                 FROM notes_fts f
                 LEFT JOIN notes n ON n.note_id = f.note_id
                 {where_clause}
@@ -1345,7 +1387,8 @@ class StateManager:
             """
             SELECT n.note_id, n.title, n.tags, n.topic, n.source_id, n.external_id,
                    n.canonical_url, n.file_path, n.content_hash, n.revision,
-                   n.created_at, n.updated_at, n.is_private, n.is_archived, f.content
+                   n.created_at, n.updated_at, n.is_private, n.is_archived,
+                   n.key_claims, n.confidence, f.content
             FROM notes n
             LEFT JOIN notes_fts f ON f.note_id = n.note_id
             WHERE n.note_id = ?
@@ -1354,6 +1397,187 @@ class StateManager:
             (note_id,),
         ).fetchone()
         return dict(row) if row else None
+
+    # ---- Структурированные факты и сущности (P3, P2-D) ----
+
+    def save_note_facts(
+        self,
+        note_id: str,
+        entities: list[str] | list[dict] | None = None,
+        key_claims: list[str] | None = None,
+        confidence: float | None = None,
+    ) -> None:
+        """Сохраняет entities/key_claims/confidence заметки (идемпотентно).
+
+        Сущности нормализуются (strip, дедупликация без учёта регистра) и
+        связываются с заметкой через note_entities; прежние связи заметки
+        заменяются новым набором. confidence ограничивается диапазоном 0..1.
+        """
+        import json as _json
+
+        conn = self.connect()
+        normalized: list[tuple[str, str | None]] = []
+        seen: set[str] = set()
+        for item in entities or []:
+            if isinstance(item, dict):
+                name = str(item.get("name") or "").strip()
+                etype = item.get("type")
+                # Тип по умолчанию — не NULL: UNIQUE(name, type) иначе не срабатывает.
+                etype = str(etype).strip() if etype else "concept"
+            else:
+                name = str(item).strip()
+                etype = "concept"
+            if not name or name.lower() in seen:
+                continue
+            seen.add(name.lower())
+            normalized.append((name, etype))
+        claims = [str(c).strip() for c in (key_claims or []) if str(c).strip()]
+        clamped = None
+        if confidence is not None:
+            try:
+                clamped = max(0.0, min(1.0, float(confidence)))
+            except (TypeError, ValueError):
+                clamped = None
+        conn.execute(
+            "UPDATE notes SET key_claims = ?, confidence = ? WHERE note_id = ?",
+            (_json.dumps(claims, ensure_ascii=False), clamped, note_id),
+        )
+        conn.execute("DELETE FROM note_entities WHERE note_id = ?", (note_id,))
+        for name, etype in normalized:
+            conn.execute(
+                """
+                INSERT INTO entities (name, type, canonical_name) VALUES (?, ?, ?)
+                ON CONFLICT(name, type) DO NOTHING
+                """,
+                (name, etype, name),
+            )
+            row = conn.execute(
+                "SELECT id FROM entities WHERE name = ? AND type IS ?",
+                (name, etype),
+            ).fetchone()
+            if row is not None:
+                conn.execute(
+                    "INSERT OR IGNORE INTO note_entities (note_id, entity_id) VALUES (?, ?)",
+                    (note_id, row["id"]),
+                )
+        conn.commit()
+
+    def get_note_facts(self, note_id: str) -> dict:
+        """Возвращает {entities: [{name,type}], key_claims: [...], confidence}."""
+        import json as _json
+
+        conn = self.connect()
+        row = conn.execute(
+            "SELECT key_claims, confidence FROM notes WHERE note_id = ?", (note_id,)
+        ).fetchone()
+        claims: list[str] = []
+        confidence: float | None = None
+        if row is not None:
+            try:
+                parsed = _json.loads(row["key_claims"] or "[]")
+                if isinstance(parsed, list):
+                    claims = [str(c) for c in parsed]
+            except (ValueError, TypeError):
+                claims = []
+            if row["confidence"] is not None:
+                confidence = float(row["confidence"])
+        entity_rows = conn.execute(
+            """
+            SELECT e.name, e.type FROM note_entities ne
+            JOIN entities e ON e.id = ne.entity_id
+            WHERE ne.note_id = ? ORDER BY e.name ASC
+            """,
+            (note_id,),
+        ).fetchall()
+        return {
+            "entities": [{"name": r["name"], "type": r["type"]} for r in entity_rows],
+            "key_claims": claims,
+            "confidence": confidence,
+        }
+
+    def get_notes_by_entity(self, name: str, limit: int = 20) -> list[dict]:
+        """Заметки, связанные с сущностью по имени (без учёта регистра)."""
+        conn = self.connect()
+        rows = conn.execute(
+            """
+            SELECT n.note_id, n.title, n.topic, n.tags, n.created_at
+            FROM note_entities ne
+            JOIN entities e ON e.id = ne.entity_id
+            JOIN notes n ON n.note_id = ne.note_id
+            WHERE LOWER(e.name) = LOWER(?)
+              AND COALESCE(n.is_archived, 0) = 0
+            ORDER BY n.created_at DESC, n.note_id ASC
+            LIMIT ?
+            """,
+            (name.strip(), limit),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_entities(self, limit: int = 200) -> list[dict]:
+        """Список сущностей с числом связанных заметок (частые — первыми)."""
+        conn = self.connect()
+        rows = conn.execute(
+            """
+            SELECT e.name, e.type, COUNT(ne.note_id) AS note_count
+            FROM entities e
+            LEFT JOIN note_entities ne ON ne.entity_id = e.id
+            GROUP BY e.id
+            ORDER BY note_count DESC, e.name ASC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_note_links(self, note_id: str) -> list[dict]:
+        """Все связи заметки из note_links (исходящие и входящие)."""
+        conn = self.connect()
+        rows = conn.execute(
+            """
+            SELECT source_note_id, target_note_id, link_type FROM note_links
+            WHERE source_note_id = ? OR target_note_id = ?
+            ORDER BY link_type, source_note_id, target_note_id
+            """,
+            (note_id, note_id),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_notes_by_topic(
+        self, topic: str, *, limit: int = 200, include_private: bool = True
+    ) -> list[dict]:
+        """Заметки одной темы с содержимым (для детектора противоречий)."""
+        conn = self.connect()
+        sql = """
+            SELECT n.note_id, n.title, n.tags, n.topic, n.key_claims, n.confidence,
+                   n.created_at, f.content
+            FROM notes n
+            LEFT JOIN notes_fts f ON f.note_id = n.note_id
+            WHERE n.topic = ? AND COALESCE(n.is_archived, 0) = 0
+        """
+        if not include_private:
+            sql += " AND COALESCE(n.is_private, 0) = 0"
+        sql += " ORDER BY n.created_at DESC, n.note_id ASC LIMIT ?"
+        rows = conn.execute(sql, (topic, limit)).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_feedback_averages(self, note_ids: list[str]) -> dict[str, float]:
+        """Средняя оценка feedback (1–5) по каждой заметке; 0 не учитывается."""
+        if not note_ids:
+            return {}
+        conn = self.connect()
+        placeholders = ",".join("?" for _ in note_ids)
+        rows = conn.execute(
+            f"""
+            SELECT note_id, AVG(score) AS avg_score, COUNT(*) AS n
+            FROM feedback
+            WHERE score BETWEEN 1 AND 5 AND note_id IN ({placeholders})
+            GROUP BY note_id
+            """,
+            tuple(note_ids),
+        ).fetchall()
+        return {
+            str(r["note_id"]): float(r["avg_score"]) for r in rows if r["avg_score"] is not None
+        }
 
     def add_link(self, source_note_id: str, target_note_id: str, link_type: str) -> None:
         conn = self.connect()
@@ -2056,6 +2280,7 @@ class StateManager:
             f"""
             SELECT n.note_id, n.title, n.tags, n.topic, n.source_id,
                    n.canonical_url, n.file_path, n.content,
+                   n.key_claims, n.confidence,
                    e.embedding, e.model, e.dimension
             FROM note_embeddings e
             JOIN notes n ON n.note_id = e.note_id
@@ -2090,8 +2315,15 @@ class StateManager:
                     "canonical_url": row["canonical_url"],
                     "file_path": row["file_path"],
                     "model": row["model"],
+                    "key_claims": row["key_claims"],
+                    "confidence": row["confidence"],
                 }
             )
 
         results.sort(key=lambda r: r["similarity"], reverse=True)
-        return results[:limit]
+        top = results[:limit]
+        for item in top:
+            item["entities"] = [
+                e["name"] for e in self.get_note_facts(str(item["note_id"]))["entities"]
+            ]
+        return top

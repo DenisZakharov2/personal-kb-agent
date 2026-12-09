@@ -1,8 +1,8 @@
 """Двигатель инсайтов базы знаний (Этап 3).
 
 Выявляет повторяющиеся темы, связи между заметками и пробелы в покрытии тем
-из профиля пользователя. Поиск семантических противоречий требует LLM-анализа
-и пока не реализован (см. `_find_contradictions`).
+из профиля пользователя. Противоречия берутся из note_links (их заполняет
+детектор kb-agent detect-contradictions).
 """
 
 from __future__ import annotations
@@ -134,9 +134,33 @@ class InsightsEngine:
         return insights
 
     def _find_contradictions(self) -> list[Insight]:
-        """Противоречия между заметками (требует семантического анализа)."""
-        logger.debug("Поиск противоречий не реализован: требуется LLM-анализ заметок")
-        return []
+        """Противоречия из note_links (заполняет kb-agent detect-contradictions)."""
+        conn = self.state.connect()
+        rows = conn.execute(
+            """
+            SELECT l.source_note_id, l.target_note_id,
+                   n1.title AS title_1, n2.title AS title_2
+            FROM note_links l
+            LEFT JOIN notes n1 ON n1.note_id = l.source_note_id
+            LEFT JOIN notes n2 ON n2.note_id = l.target_note_id
+            WHERE l.link_type = 'contradicts'
+            ORDER BY l.source_note_id, l.target_note_id
+            LIMIT 10
+            """
+        ).fetchall()
+        return [
+            Insight(
+                statement=(
+                    f"Возможное противоречие: «{row['title_1'] or row['source_note_id']}» "
+                    f"↔ «{row['title_2'] or row['target_note_id']}»"
+                ),
+                evidence_note_ids=[row["source_note_id"], row["target_note_id"]],
+                link_type="contradiction",
+                confidence="medium",
+                benefit="Стоит проверить, какая из заметок актуальнее",
+            )
+            for row in rows
+        ]
 
     def _find_existing_links(self) -> list[Insight]:
         """Находит существующие связи между заметками в note_links."""

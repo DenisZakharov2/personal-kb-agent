@@ -145,6 +145,21 @@ from kb_agent.cli.commands.import_cmd import import_command
 
 app.command(name="import", help=import_command.__doc__)(import_command)
 
+# Качество знаний и граф (P3).
+from kb_agent.cli.commands.p3 import (
+    detect_contradictions_command,
+    export_graph_command,
+)
+
+app.command(
+    name="detect-contradictions",
+    help="Найти противоречия между заметками темы (LLM) и сохранить связи contradicts",
+)(detect_contradictions_command)
+app.command(
+    name="export-graph",
+    help="Экспортировать граф знаний (заметки, связи, сущности) в json или obsidian",
+)(export_graph_command)
+
 
 # Дата digest и MOC (P1-A).
 @app.command(

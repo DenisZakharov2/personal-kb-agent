@@ -32,14 +32,40 @@ def ask_command(
         "-j",
         help="Вывести результат в формате JSON",
     ),
+    stream: bool = typer.Option(
+        False,
+        "--stream",
+        help="Потоковый вывод ответа LLM по мере генерации (не с --json)",
+    ),
+    with_sources: bool = typer.Option(
+        True,
+        "--with-sources/--no-with-sources",
+        help="Показывать список источников (по умолчанию включён)",
+    ),
 ) -> None:
     """Задать вопрос базе знаний и получить ответ со ссылками на заметки."""
+    if stream and json_output:
+        typer.echo("Ошибка: --stream нельзя использовать с --json")
+        raise typer.Exit(code=2)
     config = load_config()
     state = StateManager(config.db_file)
     try:
         state.init_db()
         llm = LLMClient(config)
         engine = SearchEngine(config, state, llm)
+        if stream:
+            typer.echo(f"## Вопрос: {question}")
+            typer.echo("")
+            for chunk in engine.stream_answer(question):
+                typer.echo(chunk, nl=False)
+            typer.echo("")
+            stream_response = getattr(engine, "last_stream_response", None)
+            if with_sources and stream_response is not None and stream_response.results:
+                typer.echo("")
+                typer.echo("## Источники:")
+                for r in stream_response.results:
+                    typer.echo(f"- {r.title} (ID: {r.note_id})")
+            return
         response = engine.search(question)
 
         if json_output:
@@ -62,7 +88,7 @@ def ask_command(
                 }
             )
         else:
-            typer.echo(format_search_response(question, response))
+            typer.echo(format_search_response(question, response, include_sources=with_sources))
     finally:
         state.close()
 
@@ -220,5 +246,37 @@ def update_check_command(
             typer.echo("")
             for s in report.suggestions:
                 typer.echo(f"- {s}")
+    finally:
+        state.close()
+
+
+@update_app.command(name="suggest-merges")
+def update_suggest_merges_command(
+    json_output: bool = typer.Option(
+        False,
+        "--json",
+        "-j",
+        help="Вывести результат в формате JSON",
+    ),
+) -> None:
+    """Предложить слияния похожих заметок (общие теги/тема + схожие заголовки)."""
+    config = load_config()
+    state = StateManager(config.db_file)
+    try:
+        state.init_db()
+        updater = KnowledgeUpdater(config, state)
+        suggestions = updater.suggest_merges()
+        if json_output:
+            _output_json({"suggestions": suggestions})
+        else:
+            typer.echo("## Предложения по слиянию")
+            typer.echo("")
+            if not suggestions:
+                typer.echo("Подходящих пар не найдено.")
+            for item in suggestions:
+                typer.echo(
+                    f"- {item['note_id_1']} '{item['title_1']}' <-> "
+                    f"{item['note_id_2']} '{item['title_2']}': {item['reason']}"
+                )
     finally:
         state.close()
