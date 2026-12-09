@@ -12,6 +12,7 @@ from typing import Any
 from kb_agent.config import AppConfig
 from kb_agent.core.embeddings import EmbeddingEngine
 from kb_agent.core.prompts import (
+    AGENT_PROMPT_EN_NAME,
     DEFAULT_PROMPT_NAME,
     get_active_system_prompt,
 )
@@ -337,17 +338,28 @@ class SearchEngine:
         return response
 
     def _system_prompt_for(self, query: str, default_ru_prompt: str) -> str:
-        """Активный промпт из БД или дефолт; для EN-вопросов без активного — EN-промпт."""
-        active = get_active_system_prompt(self.state)
-        if active:
-            return active
+        """Системный промпт для вопроса с учётом его языка.
+
+        Для EN-вопросов приоритет у английского варианта активного промпта:
+        сначала ``agent_prompt_en`` из prompt_history, затем файл
+        ``agent_prompt_en.md``, затем (совместимость) ``answer_prompt_en.md`` —
+        и только если EN-вариантов нет, используется активный RU-промпт.
+        Для остальных языков — активный RU-промпт или дефолт вызывающего кода.
+        """
         from kb_agent.config import get_prompt_text
         from kb_agent.utils.language import detect_language
 
         if detect_language(query) == "en":
-            en_prompt = get_prompt_text("answer_prompt_en.md", self.config)
-            if en_prompt:
-                return en_prompt
+            active_en = get_active_system_prompt(self.state, AGENT_PROMPT_EN_NAME)
+            if active_en:
+                return active_en
+            for filename in ("agent_prompt_en.md", "answer_prompt_en.md"):
+                en_prompt = get_prompt_text(filename, self.config)
+                if en_prompt and en_prompt.strip():
+                    return en_prompt.strip()
+        active = get_active_system_prompt(self.state)
+        if active:
+            return active
         return default_ru_prompt
 
     def rerank(

@@ -93,6 +93,8 @@ def process_run(
                 typer.echo(f"Каталог: {result['catalog']}")
             if result.get("vault_digest"):
                 typer.echo(f"Дайджест: {result['vault_digest']}")
+            if result.get("scheduled_digest"):
+                typer.echo(f"Дайджест по расписанию: {result['scheduled_digest']}")
 
             # P2-14: сводка по состоянию источников (health).
             health = result.get("health", {})

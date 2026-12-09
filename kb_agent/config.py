@@ -206,6 +206,14 @@ class AppConfig(BaseModel):
         default=20,
         description="Авто-суммаризация сессии после стольких новых фактов (0 — выключено)",
     )
+    digest_enabled: bool = Field(
+        default=False,
+        description="Формировать дайджест в конце process run, если за сегодня его ещё нет",
+    )
+    digest_schedule: str = Field(
+        default="daily",
+        description="Период дайджеста по расписанию: daily / weekly / all",
+    )
 
     # LLM
     llm_provider: str = Field(
@@ -434,6 +442,8 @@ def load_config(env_file: str | None = None) -> AppConfig:
         "KB_RERANKER_MODEL": "reranker_model",
         "KB_LLM_JUDGE_ENABLED": "llm_judge_enabled",
         "KB_SESSION_SUMMARY_MIN_MESSAGES": "session_summary_min_messages",
+        "KB_DIGEST_ENABLED": "digest_enabled",
+        "KB_DIGEST_SCHEDULE": "digest_schedule",
         "KB_LOCAL_PROCESSING_MODE": "local_processing_mode",
         "KB_REDACT_FIELDS": "redact_fields",
         "KB_REDACT_SOURCES": "redact_sources",

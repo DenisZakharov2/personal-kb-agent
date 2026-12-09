@@ -18,6 +18,10 @@ logger = setup_logger("kb_agent.core.update")
 # пара заметок с одинаковыми тегами считается кандидатом на дубликат.
 TITLE_SIMILARITY_THRESHOLD = 0.6
 
+# Порог для suggest_merges (шире check_duplicates): пара с общим тегом/темой
+# и схожестью заголовков не ниже этого значения — кандидат на слияние.
+MERGE_TITLE_SIMILARITY_THRESHOLD = 0.5
+
 # Ограничение на число пар, просматриваемых за один проход (защита от
 # полного перебора на больших базах).
 MAX_PAIRS_SCANNED = 2000
@@ -216,7 +220,7 @@ class KnowledgeUpdater:
                 if not shared_tags and not same_topic:
                     continue
                 score = title_similarity(first["title"], second["title"])
-                if score < 0.5:
+                if score < MERGE_TITLE_SIMILARITY_THRESHOLD:
                     continue
                 reasons = []
                 if shared_tags:
@@ -234,6 +238,69 @@ class KnowledgeUpdater:
                         "reason": "; ".join(reasons),
                     }
                 )
+        suggestions.sort(key=lambda s: -s["similarity"])
+        return suggestions[:limit]
+
+    def suggest_merges_for_note(self, note_id: str, limit: int = 10) -> list[dict]:
+        """Подсказки слияний только для пары с заданной заметкой.
+
+        Критерий — тот же, что в :meth:`suggest_merges`: общая тема или хотя
+        бы один общий тег **и** жаккарова схожесть заголовков не ниже
+        ``MERGE_TITLE_SIMILARITY_THRESHOLD``. В каждой подсказке
+        ``note_id_1`` — существующая заметка, ``note_id_2`` — заданная
+        (обычно только что проиндексированная в pipeline), поэтому при
+        создании pending-запроса существующая остаётся основной, а новая
+        помечается дублем. Возвращает ``[]``, если заметка не найдена или
+        заархивирована.
+        """
+        conn = self.state.connect()
+        target = conn.execute(
+            """
+            SELECT note_id, title, tags, topic FROM notes
+            WHERE note_id = ? AND COALESCE(is_archived, 0) = 0
+            """,
+            (note_id,),
+        ).fetchone()
+        if target is None:
+            return []
+        rows = conn.execute(
+            """
+            SELECT note_id, title, tags, topic FROM notes
+            WHERE note_id != ? AND COALESCE(is_archived, 0) = 0
+            ORDER BY note_id ASC
+            LIMIT ?
+            """,
+            (note_id, MAX_PAIRS_SCANNED),
+        ).fetchall()
+        target_tags = {t.strip().lower() for t in str(target["tags"] or "").split(",") if t.strip()}
+        suggestions: list[dict] = []
+        for other in rows:
+            other_tags = {
+                t.strip().lower() for t in str(other["tags"] or "").split(",") if t.strip()
+            }
+            shared_tags = target_tags & other_tags
+            same_topic = bool(target["topic"]) and target["topic"] == other["topic"]
+            if not shared_tags and not same_topic:
+                continue
+            score = title_similarity(target["title"], other["title"])
+            if score < MERGE_TITLE_SIMILARITY_THRESHOLD:
+                continue
+            reasons = []
+            if shared_tags:
+                reasons.append(f"общие теги: {', '.join(sorted(shared_tags))}")
+            if same_topic:
+                reasons.append(f"общая тема: {target['topic']}")
+            reasons.append(f"схожесть заголовков {score:.0%}")
+            suggestions.append(
+                {
+                    "note_id_1": other["note_id"],
+                    "title_1": other["title"] or "Без названия",
+                    "note_id_2": target["note_id"],
+                    "title_2": target["title"] or "Без названия",
+                    "similarity": round(score, 4),
+                    "reason": "; ".join(reasons),
+                }
+            )
         suggestions.sort(key=lambda s: -s["similarity"])
         return suggestions[:limit]
 

@@ -24,7 +24,7 @@ kb-agent mcp-serve
 
 ### Read-only (доступны сразу)
 
-**Инструменты чтения:** `kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`, `kb_recall`, `kb_semantic_search`, `kb_hybrid_search`, `kb_ask_with_sources`, `kb_digest`, `kb_moc`, `kb_get_entity`, `kb_graph_neighbors`.
+**Инструменты чтения:** `kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`, `kb_recall`, `kb_semantic_search`, `kb_hybrid_search`, `kb_ask_with_sources`, `kb_digest`, `kb_moc`, `kb_get_entity`, `kb_graph_neighbors`, `kb_metrics`.
 
 #### kb_search
 Поиск по заметкам базы знаний через FTS5 с пагинацией.
@@ -47,6 +47,10 @@ kb-agent mcp-serve
 ```json
 {"note_id": "2026-11-03T20_8f49ee32"}
 ```
+
+#### kb_metrics
+Снимок метрик базы знаний (заметки, очередь, embeddings, память, feedback, LLM-латентность) — в `structuredContent`.
+Параметры: нет
 
 #### kb_get_insights
 Получение инсайтов базы знаний (связи между заметками).

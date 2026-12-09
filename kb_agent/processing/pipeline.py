@@ -125,6 +125,7 @@ class Pipeline:
                 },
                 "catalog": "",
                 "vault_digest": "",
+                "scheduled_digest": "",
                 "ok": False,
             }
 
@@ -216,6 +217,10 @@ class Pipeline:
         except Exception as exc:  # noqa: BLE001
             logger.warning("Авто-суммаризация сессий пропущена: %s", exc)
 
+        # Scheduled-дайджест (KB_DIGEST_ENABLED): в конце запуска, если за
+        # сегодня дайджеста ещё нет. Ошибки дайджеста не роняют конвейер.
+        scheduled_digest_path = self._maybe_build_scheduled_digest()
+
         collection_errors = list(collection.errors or [])
         processing_failed = digest.get("failed", 0)
         ok = not collection_errors and processing_failed == 0
@@ -280,6 +285,7 @@ class Pipeline:
             "processing": digest,
             "catalog": str(catalog_path),
             "vault_digest": str(digest_path),
+            "scheduled_digest": scheduled_digest_path or "",
             "ok": ok,
         }
         logger.info("=== Конвейер завершён (ok=%s, sources=%s) ===", ok, summary)
@@ -298,6 +304,7 @@ class Pipeline:
         failed = 0
         processed_total = 0
         relevance_skipped = 0
+        merge_suggestions = 0
         lease_seconds = 300  # 5 минут на обработку одного элемента
         consecutive_failures = 0
         breaker_open = False
@@ -500,6 +507,12 @@ class Pipeline:
                 # Связываем с уже накопленными заметками по общим тегам
                 self._link_related_notes(note_id, tags)
 
+                # Авто-подсказки слияний: новая заметка могла оказаться
+                # дублем существующей — создаём pending merge_notes
+                # (применяется только через kb-agent confirm). Ошибки
+                # подсказок не роняют обработку: метод глотает исключения.
+                merge_suggestions += self._suggest_merge_pending(note_id)
+
                 self.state.mark_processed(queue_id)
                 # Помечаем external_id как обработанный для дедупликации YouTube
                 self.state.mark_processed_key(item["external_id"])
@@ -542,6 +555,7 @@ class Pipeline:
             "relevance_skipped": relevance_skipped,
             "failed": failed,
             "breaker_open": breaker_open,
+            "merge_suggestions": merge_suggestions,
         }
 
     def _write_vault_digest(
@@ -596,6 +610,100 @@ class Pipeline:
             else:
                 stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H")
         return f"{stamp}_{uuid.uuid4().hex[:8]}"
+
+    def _maybe_build_scheduled_digest(self) -> str | None:
+        """Формирует scheduled-дайджест в конце ``process run``, если он включён.
+
+        Условия: ``KB_DIGEST_ENABLED=true`` и в таблице ``digests`` ещё нет
+        дайджеста заданного периода (``KB_DIGEST_SCHEDULE``: daily/weekly/all,
+        по умолчанию daily), созданного сегодня (UTC). Возвращает путь к
+        файлу дайджеста или None. Любые ошибки (невалидный период, БД, LLM,
+        vault) только логируются: дайджест не должен ронять конвейер.
+        """
+        if not getattr(self.config, "digest_enabled", False):
+            return None
+        period = str(getattr(self.config, "digest_schedule", "daily") or "daily").strip().lower()
+        if period not in ("daily", "weekly", "all"):
+            logger.warning(
+                "KB_DIGEST_SCHEDULE=%r не поддерживается (ожидается daily/weekly/all) — "
+                "scheduled-дайджест пропущен",
+                period,
+            )
+            return None
+        try:
+            today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+            if self.state.has_digest_created_on(today, period=period):
+                logger.info("Scheduled-дайджест (%s) за %s уже существует — пропуск", period, today)
+                return None
+            from kb_agent.core.digest import build_digest
+
+            path = build_digest(self.state, self.llm, self.config, period=period, output="vault")
+            if path:
+                logger.info("Сформирован scheduled-дайджест (%s): %s", period, path)
+            return path
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Scheduled-дайджест (%s) не сформирован: %s", period, exc)
+            return None
+
+    def _suggest_merge_pending(self, note_id: str, *, limit: int = 3) -> int:
+        """Создаёт pending-подсказки слияния для только что проиндексированной заметки.
+
+        Ищет похожие существующие заметки логикой
+        ``KnowledgeUpdater.suggest_merges_for_note`` (заголовок/теги/тема) и
+        для каждой пары создаёт pending-запрос ``merge_notes``. Существующая
+        заметка — основная (keep), новая — дубль (drop); применяется всё
+        только через ``kb-agent confirm <change_id>``. Пары, для которых
+        уже есть pending-запрос (в любом порядке keep/drop), не дублируются.
+
+        Возвращает число созданных запросов. Любые ошибки логируются и
+        превращаются в 0: подсказка не должна ронять обработку очереди.
+        """
+        try:
+            from kb_agent.core.update import KnowledgeUpdater
+            from kb_agent.storage.pending import PendingManager
+
+            suggestions = KnowledgeUpdater(self.config, self.state).suggest_merges_for_note(
+                note_id, limit=limit
+            )
+            if not suggestions:
+                return 0
+            pending_manager = PendingManager(self.state, self.config)
+            created = 0
+            for suggestion in suggestions:
+                keep_id = str(suggestion.get("note_id_1") or "")
+                drop_id = str(suggestion.get("note_id_2") or "")
+                if not keep_id or not drop_id or keep_id == drop_id:
+                    continue
+                if pending_manager.has_pending_merge(keep_id, drop_id):
+                    logger.info(
+                        "Авто-слияние %s/%s: pending уже существует — пропуск",
+                        keep_id,
+                        drop_id,
+                    )
+                    continue
+                change_id = pending_manager.create_change(
+                    action="merge_notes",
+                    entity_type="note",
+                    entity_id=drop_id,
+                    parameters={"keep_note_id": keep_id, "drop_note_id": drop_id},
+                    diff=(
+                        f"Авто-подсказка pipeline после индексации {note_id}: "
+                        f"{suggestion.get('reason', '')}"
+                    ),
+                    created_by="pipeline:auto-merge-suggest",
+                )
+                created += 1
+                logger.info(
+                    "Создана авто-подсказка слияния %s (keep=%s, drop=%s): %s",
+                    change_id,
+                    keep_id,
+                    drop_id,
+                    suggestion.get("reason", ""),
+                )
+            return created
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Авто-подсказки слияний для заметки %s не созданы: %s", note_id, exc)
+            return 0
 
     def _link_related_notes(self, note_id: str, tags: list[str]) -> None:
         """Создаёт связи `references` с заметками по общим тегам (топ-3)."""

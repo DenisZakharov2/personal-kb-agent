@@ -1,7 +1,8 @@
 """Версионируемые системные промпты (Этап 5).
 
 Активные версии промптов хранятся в SQLite (таблица prompt_history) и при первом
-запуске импортируются из kb_agent/resources/prompts/agent_prompt.md.
+запуске импортируются из kb_agent/resources/prompts/agent_prompt.md
+(и его английского варианта agent_prompt_en.md).
 Благодаря этому работают `kb-agent self-improve rollback` и MCP-инструмент
 `kb_revert_prompt`.
 
@@ -22,16 +23,29 @@ logger = setup_logger("kb_agent.core.prompts")
 
 # Имена промптов в prompt_history
 DEFAULT_PROMPT_NAME = "agent_prompt"
+AGENT_PROMPT_EN_NAME = "agent_prompt_en"
 SUMMARIZE_PROMPT_NAME = "summarize_prompt"
 ANSWER_PROMPT_NAME = "answer_prompt"
 
 # Все промпты, которые должны быть просеяны при первом запуске.
-_ALL_PROMPT_NAMES = (DEFAULT_PROMPT_NAME, SUMMARIZE_PROMPT_NAME, ANSWER_PROMPT_NAME)
+_ALL_PROMPT_NAMES = (
+    DEFAULT_PROMPT_NAME,
+    AGENT_PROMPT_EN_NAME,
+    SUMMARIZE_PROMPT_NAME,
+    ANSWER_PROMPT_NAME,
+)
 
 
 def agent_prompt_path(config: AppConfig) -> Path:
     """Путь к редактируемому файлу базового промпта."""
     return Path(config.prompts_dir) / "agent_prompt.md"
+
+
+def agent_prompt_en_path(config: AppConfig) -> Path:
+    """Путь к файлу английского варианта базового промпта."""
+    if config.prompts_dir is None:
+        raise ValueError("config.prompts_dir не задан")
+    return config.prompts_dir / "agent_prompt_en.md"
 
 
 def summarize_prompt_path(config: AppConfig) -> Path:
@@ -47,68 +61,48 @@ def answer_prompt_path(config: AppConfig) -> Path:
 # Тип задачи для каждого промпта: определяет, для каких генераций он используется.
 PROMPT_TYPES = {
     DEFAULT_PROMPT_NAME: "search",  # ответы на вопросы (kb ask / kb_search)
+    AGENT_PROMPT_EN_NAME: "search",  # EN-вариант активного промпта для EN-вопросов
     SUMMARIZE_PROMPT_NAME: "summarize",  # суммаризация сырого материала в заметку
     ANSWER_PROMPT_NAME: "answer",  # ответы на вопросы (альтернативное имя)
 }
+
+# (имя в prompt_history, файл в resources/prompts) для сидинга при первом запуске.
+_SEED_PROMPT_FILES = (
+    (DEFAULT_PROMPT_NAME, "agent_prompt.md"),
+    (AGENT_PROMPT_EN_NAME, "agent_prompt_en.md"),
+    (SUMMARIZE_PROMPT_NAME, "summarize_prompt.md"),
+    (ANSWER_PROMPT_NAME, "answer_prompt.md"),
+)
 
 
 def ensure_prompt_seeded(config: AppConfig, state: StateManager) -> dict | None:
     """Импортирует базовые версии промптов в prompt_history (однократно).
 
-    Просеиваются ``agent_prompt``, ``summarize_prompt`` и ``answer_prompt`` из
-    соответствующих файлов, чтобы у каждой области был свой активный промпт.
-    Каждому промпту присваивается ``prompt_type`` (search/summarize/answer),
-    чтобы активную версию можно было выбирать по задаче.
+    Просеиваются ``agent_prompt``, ``agent_prompt_en``, ``summarize_prompt``
+    и ``answer_prompt`` из соответствующих файлов, чтобы у каждой области был
+    свой активный промпт. Каждому промпту присваивается ``prompt_type``
+    (search/summarize/answer), чтобы активную версию можно было выбирать по
+    задаче.
     Возвращает последнюю созданную запись или None, если активные версии уже есть.
     """
     from kb_agent.config import get_prompt_text
 
     seeded: dict | None = None
-    # agent_prompt (search)
-    base_text = get_prompt_text("agent_prompt.md", config)
-    result = state.seed_prompt_from_text(
-        DEFAULT_PROMPT_NAME,
-        base_text or "",
-        prompt_type=PROMPT_TYPES[DEFAULT_PROMPT_NAME],
-    )
-    if result:
-        seeded = result
-        logger.info(
-            "Промпт %s (тип %s): активна версия %s",
-            DEFAULT_PROMPT_NAME,
-            PROMPT_TYPES[DEFAULT_PROMPT_NAME],
-            result.get("version"),
+    for prompt_name, filename in _SEED_PROMPT_FILES:
+        base_text = get_prompt_text(filename, config)
+        result = state.seed_prompt_from_text(
+            prompt_name,
+            base_text or "",
+            prompt_type=PROMPT_TYPES[prompt_name],
         )
-    # summarize_prompt
-    base_text = get_prompt_text("summarize_prompt.md", config)
-    result = state.seed_prompt_from_text(
-        SUMMARIZE_PROMPT_NAME,
-        base_text or "",
-        prompt_type=PROMPT_TYPES[SUMMARIZE_PROMPT_NAME],
-    )
-    if result:
-        seeded = result
-        logger.info(
-            "Промпт %s (тип %s): активна версия %s",
-            SUMMARIZE_PROMPT_NAME,
-            PROMPT_TYPES[SUMMARIZE_PROMPT_NAME],
-            result.get("version"),
-        )
-    # answer_prompt
-    base_text = get_prompt_text("answer_prompt.md", config)
-    result = state.seed_prompt_from_text(
-        ANSWER_PROMPT_NAME,
-        base_text or "",
-        prompt_type=PROMPT_TYPES[ANSWER_PROMPT_NAME],
-    )
-    if result:
-        seeded = result
-        logger.info(
-            "Промпт %s (тип %s): активна версия %s",
-            ANSWER_PROMPT_NAME,
-            PROMPT_TYPES[ANSWER_PROMPT_NAME],
-            result.get("version"),
-        )
+        if result:
+            seeded = result
+            logger.info(
+                "Промпт %s (тип %s): активна версия %s",
+                prompt_name,
+                PROMPT_TYPES[prompt_name],
+                result.get("version"),
+            )
     return seeded
 
 

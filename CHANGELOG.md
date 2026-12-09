@@ -20,6 +20,7 @@
 - **Semantic/Hybrid Search:** таблица `note_embeddings`, `kb-agent reindex-embeddings`,
   MCP-инструменты `kb_semantic_search` / `kb_hybrid_search`; модель
   `intfloat/multilingual-e5-small` через extra `semantic` (sentence-transformers)
+- **Полировка:** авто-подсказки слияний в pipeline (после индексации похожих заметок — pending `merge_notes` без дублей, применение только через `kb-agent confirm`), английский `agent_prompt_en` (файл в обоих каталогах промптов + сидинг в `prompt_history`, выбор для EN-вопросов в поиске до активного RU-промпта), read-only MCP-инструмент `kb_metrics` (снимок `get_metrics` в `structuredContent`), scheduled-дайджест в конце `process run` (`KB_DIGEST_ENABLED`/`KB_DIGEST_SCHEDULE`, дайджест за сегодня не дублируется, ошибки не роняют конвейер)
 - **Optional-задачи внутри пунктов:** LLM-as-judge второй проверки prompt injection
   (`KB_LLM_JUDGE_ENABLED`, fail-open при недоступности judge), map-reduce суммаризация
   длинных источников (>12000 символов: части → синтез, fallback — слияние без LLM),
