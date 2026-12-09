@@ -38,7 +38,9 @@ _ALL_PROMPT_NAMES = (
 
 def agent_prompt_path(config: AppConfig) -> Path:
     """Путь к редактируемому файлу базового промпта."""
-    return Path(config.prompts_dir) / "agent_prompt.md"
+    if config.prompts_dir is None:
+        raise ValueError("config.prompts_dir не задан")
+    return config.prompts_dir / "agent_prompt.md"
 
 
 def agent_prompt_en_path(config: AppConfig) -> Path:
@@ -50,12 +52,16 @@ def agent_prompt_en_path(config: AppConfig) -> Path:
 
 def summarize_prompt_path(config: AppConfig) -> Path:
     """Путь к файлу промпта суммаризации."""
-    return Path(config.prompts_dir) / "summarize_prompt.md"
+    if config.prompts_dir is None:
+        raise ValueError("config.prompts_dir не задан")
+    return config.prompts_dir / "summarize_prompt.md"
 
 
 def answer_prompt_path(config: AppConfig) -> Path:
     """Путь к файлу промпта ответов на вопросы."""
-    return Path(config.prompts_dir) / "answer_prompt.md"
+    if config.prompts_dir is None:
+        raise ValueError("config.prompts_dir не задан")
+    return config.prompts_dir / "answer_prompt.md"
 
 
 # Тип задачи для каждого промпта: определяет, для каких генераций он используется.

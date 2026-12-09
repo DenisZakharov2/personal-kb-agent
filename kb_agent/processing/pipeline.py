@@ -305,6 +305,10 @@ class Pipeline:
         processed_total = 0
         relevance_skipped = 0
         merge_suggestions = 0
+        if self.relevance is None:
+            # run() выставляет relevance до _process_queue; запасной путь для
+            # прямых вызовов (тесты/скрипты) — профиль с диска.
+            self.relevance = RelevanceGate(self._load_profile())
         lease_seconds = 300  # 5 минут на обработку одного элемента
         consecutive_failures = 0
         breaker_open = False

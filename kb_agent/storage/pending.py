@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 
 import yaml
 
-from kb_agent.config import load_config
+from kb_agent.config import AppConfig, load_config
 from kb_agent.storage.state import StateManager
 from kb_agent.storage.vault import VaultManager, atomic_write_text
 from kb_agent.utils.logger import setup_logger
@@ -38,7 +38,7 @@ ALLOWED_STATUSES = ("pending", "confirmed", "applied", "rejected", "failed", "ex
 class PendingManager:
     """Менеджер pending-запросов для write-операций."""
 
-    def __init__(self, state: StateManager, config=None) -> None:
+    def __init__(self, state: StateManager, config: AppConfig | None = None) -> None:
         self.state = state
         self.config = config
 
@@ -314,7 +314,7 @@ class PendingManager:
 
     # ---- Применение конкретных действий ----
 
-    def _apply_change(self, change: dict, conn=None) -> bool:
+    def _apply_change(self, change: dict, conn: sqlite3.Connection | None = None) -> bool:
         """Применяет подтверждённое изменение в зависимости от действия.
 
         Выполняется в переданном соединении (или собственном) без отдельного
@@ -450,7 +450,7 @@ class PendingManager:
         if conn is None:
             c.commit()
 
-    def _update_profile(self, parameters: dict, config=None) -> None:
+    def _update_profile(self, parameters: dict, config: AppConfig | None = None) -> None:
         """Обновляет user_profile.yaml на основе параметров."""
         if config is None:
             config = load_config()

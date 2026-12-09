@@ -12,12 +12,12 @@ from __future__ import annotations
 import hashlib
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
 from kb_agent.cli.output import output_json as _output_json
-from kb_agent.config import load_config
+from kb_agent.config import AppConfig, load_config
 from kb_agent.core.import_core import _parse_frontmatter
 from kb_agent.storage.state import StateManager
 from kb_agent.storage.vault import VaultManager
@@ -43,11 +43,15 @@ def _content_hash(content: str) -> str:
 
 
 def import_path(
-    config, state: StateManager, vault: VaultManager, source_path: Path, dry_run: bool = False
+    config: AppConfig,
+    state: StateManager,
+    vault: VaultManager,
+    source_path: Path,
+    dry_run: bool = False,
 ) -> dict:
     """Импортирует .md/.txt файлы из папки. Возвращает отчёт."""
     files = _scan_files(source_path)
-    report = {
+    report: dict[str, Any] = {
         "total_files": len(files),
         "imported": 0,
         "updated": 0,

@@ -113,3 +113,10 @@ warn_unused_ignores = true
 warn_no_return = true
 implicit_optional = false
 strict_optional = true
+
+# PyYAML не поставляет type stubs в базовой установке: без types-PyYAML
+# mypy помечает импорт как import-untyped по всему проекту. Для этого
+# внешнего пакета допустим Any (yaml.safe_load и так возвращает Any).
+[[tool.mypy.overrides]]
+module = "yaml.*"
+ignore_missing_imports = true

@@ -85,6 +85,9 @@ cp .env.example .env
 | `KB_LLM_PROVIDER` | LLM provider | `openai`, `kimi`, `ollama`, `openrouter` |
 | `KB_OPENAI_API_KEY` | Your API key | `sk-...` |
 | `KB_OPENAI_BASE_URL` | Provider API URL | `https://api.openai.com/v1` |
+| `KB_TELEGRAM_BOT_TOKEN` / `KB_TELEGRAM_CHAT_ID` | Telegram bot for digest delivery (`kb-agent digest --output telegram`) | token / chat id |
+| `KB_DIGEST_ENABLED` | Build a scheduled digest at the end of `process run` if none exists for today | `true`/`false` |
+| `KB_DIGEST_SCHEDULE` | Scheduled digest period | `daily` / `weekly` / `all` |
 
 ### 3. First Interview (Required Before Start)
 
@@ -128,7 +131,41 @@ kb-agent insights
 
 # Check for duplicates
 kb-agent update check
+
+# Digest of new notes for a period (daily/weekly/all) -> vault/Digests/
+kb-agent digest --period daily
+kb-agent digest --period weekly --output stdout    # or telegram (needs KB_TELEGRAM_BOT_TOKEN/CHAT_ID)
+# Scheduled digest: KB_DIGEST_ENABLED=true + KB_DIGEST_SCHEDULE=daily|weekly|all — at the end of `process run`, if none exists for today
+
+# Map of Content: overall MOC.md, a single topic, or all topics -> vault/MOC/
+kb-agent moc
+kb-agent moc --topic "AI agents"
+kb-agent moc --all
+
+# Optional: knowledge base metrics, folder watching, local Web UI (extra webui)
+kb-agent metrics
+kb-agent summarize-sessions   # auto-summarize agent sessions with accumulated facts
+kb-agent watch-local /home/user/Documents/notes --interval 300
+kb-agent webui --port 8000
+
+# Reindex embeddings for semantic/hybrid search
+# (needs extra: pip install -e ".[semantic]")
+kb-agent reindex-embeddings
+
+# Contradictions between notes (LLM) -> contradicts links in note_links
+kb-agent detect-contradictions --topic "AI agents"
+
+# Knowledge graph export (json or Obsidian Markdown with wikilinks)
+kb-agent export-graph --format obsidian
+
+# Suggest merges for similar notes
+kb-agent update suggest-merges   # the pipeline also creates pending merge suggestions for new notes (apply via kb-agent confirm)
+
+# Ask with streaming output and without the sources list
+kb-agent ask "What have I accumulated about AI?" --stream --no-with-sources
 ```
+
+English questions are answered with the English variant of the active prompt (`agent_prompt_en`, seeded into `prompt_history`; the file lives in `config/prompts/agent_prompt_en.md`), selected by question language before the Russian active prompt.
 
 ### 6. Source Management
 
@@ -145,8 +182,17 @@ kb-agent sources add youtube https://youtube.com/@novyykanal
 # Add RSS feed
 kb-agent sources add rss https://example.com/feed.xml
 
-# Add local files folder (.md, .markdown, .txt)
+# Add local files folder (.md, .markdown, .txt, .pdf, .docx)
 kb-agent sources add local_files /home/user/Documents/notes
+
+# Add a web page (main article text is extracted automatically)
+kb-agent sources add web https://example.com/article
+
+# Email: IMAP folder (connect via KB_EMAIL_IMAP_HOST/USER/PASSWORD in .env)
+kb-agent sources add email INBOX
+
+# X/Twitter: a single tweet by URL (syndication API); one source per tweet
+kb-agent sources add x https://x.com/user/status/1234567890
 
 # Enable/disable source
 kb-agent sources enable tg_ragnarokzone
@@ -182,11 +228,23 @@ Now your agent can:
 - Search your notes: `kb_search("AI agents")`
 - Read note content: `kb_get_note("note_id")`
 - Get insights: `kb_get_insights()`
+- View knowledge base metrics: `kb_metrics()` — a snapshot in `structuredContent` (read-only)
 - Propose source/profile changes: `kb_add_source(...)` → confirm via `kb-agent confirm <change_id>`
 - Work with long-term memory:
   - `kb_remember(content, tags, importance, session_id, ttl_days)` — save a fact
-  - `kb_recall(query, limit, session_id, min_importance, include_kb)` — recall facts (hybrid search: memory + knowledge base)
+  - `kb_recall(query, limit, session_id, min_importance, include_kb)` — recall facts (hybrid search: memory + knowledge base; response includes a structured JSON block)
+- Semantic and hybrid search (needs the `kb-agent reindex-embeddings` index):
+  - `kb_semantic_search(query, limit, min_similarity)` — search by embeddings, structured response with `relevance_reason`
+  - `kb_hybrid_search(query, limit, min_similarity, fts_limit, alpha)` — FTS5 + semantics, `score = alpha·fts + (1−alpha)·cosine`
+  - `kb_ask_with_sources(query, limit, alpha)` — hybrid search + LLM answer with `[[note_id|title]]` citations in one call
+  - Private notes are never exposed to external agents through these tools
   - `kb_forget(memory_id)` — delete a fact from memory
+  - `kb_summarize_session(session_id)` — summarize a session's facts (stored on the session)
+- Knowledge graph and quality:
+  - `kb_get_entity(name)` — notes linked to an entity from structured facts
+  - `kb_graph_neighbors(note_id, depth)` — neighbors via links and shared entities
+  - `kb_detect_contradictions(topic)` — find contradictions with the LLM and store `contradicts` links
+  - `kb_export_graph(format)` — export the graph to `vault/Graph/`
 
 ---
 
@@ -210,6 +268,7 @@ flowchart TD
 ```
 
 **Stack:** Python 3.10+, SQLite + FTS5, Pydantic v2, Typer, Rich, httpx, MCP, PyYAML.
+Optional extras: `semantic`/`rerank` (sentence-transformers), `webui` (FastAPI), `telegram` (Telethon fallback), `otel` (OpenTelemetry).
 
 ---
 
@@ -232,6 +291,7 @@ flowchart TD
 3. **Summarization** — LLM restructures raw text into structured note (essence, ideas, tools, conclusions, tags)
 4. **Write** — note saved to thematic vault folder with YAML frontmatter
 5. **Indexing** — note added to FTS5 index for search
+   After indexing, the pipeline looks for similar existing notes and creates pending merge suggestions (`merge_notes`, deduplicated) — applied only via `kb-agent confirm`
 6. **Catalog** — `Catalog.md` rebuilt automatically
 7. **Digest** — `Digest.md` in vault with run statistics
 
