@@ -28,11 +28,8 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: "pip"
 
-      - name: Install system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y yt-dlp
-
+      # yt-dlp устанавливается из pip-зависимостей проекта (pyproject.toml),
+      # apt-пакет с тем же именем отсутствует в репозиториях Ubuntu 26.04 раннера.
       - name: Install package with dev dependencies
         run: |
           pip install -e ".[dev]"
