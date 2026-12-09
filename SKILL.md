@@ -79,6 +79,7 @@ kb-agent mcp-serve
 - `kb_remember` — `content` (строка, обязательный), `tags` (массив строк), `importance` (1–5), `session_id`, `ttl_days`
 - `kb_forget` — `memory_id` (строка, обязательный)
 - `kb_summarize_session` — `session_id` (строка, обязательный): суммаризация фактов сессии
+- `kb_propose_merge` — `keep_note_id`, `drop_note_id` (обязательные), `reason`: pending-запрос слияния (применение — `kb-agent confirm`)
 - `kb_detect_contradictions` — `topic` (необязательно): найти противоречия LLM и записать связи `contradicts`
 - `kb_export_graph` — `format` (`json`|`obsidian`, по умолчанию json): экспорт графа в vault/Graph/
 

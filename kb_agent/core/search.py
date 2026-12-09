@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from typing import Any
 
 from kb_agent.config import AppConfig
 from kb_agent.core.embeddings import EmbeddingEngine
@@ -58,6 +59,7 @@ class SearchResult:
     entities: list[str] = field(default_factory=list)
     key_claims: list[str] = field(default_factory=list)
     confidence: float | None = None
+    rerank_score: float | None = None
 
 
 @dataclass
@@ -295,7 +297,7 @@ class SearchEngine:
             "Если информации в заметках недостаточно для ответа — честно скажите: "
             "'В базе недостаточно данных'. Не придумывайте фактов."
         )
-        system_prompt = get_active_system_prompt(self.state) or default_system_prompt
+        system_prompt = self._system_prompt_for(query, default_system_prompt)
         user_prompt = (
             f"Вопрос пользователя: {query}\n\n"
             f"Найденные заметки:\n{context}\n\n"
@@ -333,6 +335,44 @@ class SearchEngine:
             cost_usd=0.0,
         )
         return response
+
+    def _system_prompt_for(self, query: str, default_ru_prompt: str) -> str:
+        """Активный промпт из БД или дефолт; для EN-вопросов без активного — EN-промпт."""
+        active = get_active_system_prompt(self.state)
+        if active:
+            return active
+        from kb_agent.config import get_prompt_text
+        from kb_agent.utils.language import detect_language
+
+        if detect_language(query) == "en":
+            en_prompt = get_prompt_text("answer_prompt_en.md", self.config)
+            if en_prompt:
+                return en_prompt
+        return default_ru_prompt
+
+    def rerank(
+        self,
+        query: str,
+        results: list[SearchResult],
+        *,
+        reranker: Any = None,  # Reranker | fake с методом score(query, texts)
+    ) -> list[SearchResult]:
+        """Пересортировать результаты cross-encoder reranker-ом (no-op без модели)."""
+        if not results:
+            return results
+        if reranker is None:
+            from kb_agent.core.reranker import Reranker
+
+            reranker = Reranker(config=self.config)
+        texts = [f"{r.title}\n{r.content}" for r in results]
+        scores = reranker.score(query, texts)
+        if scores is None:
+            return results
+        for result, score in zip(results, scores, strict=True):
+            result.rerank_score = round(float(score), 6)
+        return sorted(
+            results, key=lambda r: -(r.rerank_score if r.rerank_score is not None else 0.0)
+        )
 
     def ask_with_sources(
         self,
@@ -429,7 +469,7 @@ class SearchEngine:
             "Если информации в заметках недостаточно для ответа — честно скажите: "
             "'В базе недостаточно данных'. Не придумывайте фактов."
         )
-        system_prompt = get_active_system_prompt(self.state) or default_system_prompt
+        system_prompt = self._system_prompt_for(query, default_system_prompt)
         llm_response = self.llm.complete(
             [
                 {"role": "system", "content": system_prompt},
@@ -490,7 +530,7 @@ class SearchEngine:
             "Если информации в заметках недостаточно для ответа — честно скажите: "
             "'В базе недостаточно данных'. Не придумывайте фактов."
         )
-        system_prompt = get_active_system_prompt(self.state) or default_system_prompt
+        system_prompt = self._system_prompt_for(query, default_system_prompt)
         user_prompt = (
             f"Вопрос пользователя: {query}\n\n"
             f"Найденные заметки:\n{chr(10).join(context_parts)}\n\n"

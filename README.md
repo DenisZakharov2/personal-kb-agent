@@ -138,6 +138,11 @@ kb-agent moc
 kb-agent moc --topic "ИИ-агенты"
 kb-agent moc --all
 
+# Optional: метрики базы, наблюдение за папкой, локальный Web UI (extra webui)
+kb-agent metrics
+kb-agent watch-local /home/user/Documents/notes --interval 300
+kb-agent webui --port 8000
+
 # Переиндексация эмбеддингов для семантического/гибридного поиска
 # (нужен extra: pip install -e ".[semantic]")
 kb-agent reindex-embeddings
@@ -175,6 +180,12 @@ kb-agent sources add local_files /home/user/Documents/notes
 
 # Добавить web-страницу (основной текст статьи извлекается автоматически)
 kb-agent sources add web https://example.com/article
+
+# Email: папка IMAP (подключение — KB_EMAIL_IMAP_HOST/USER/PASSWORD в .env)
+kb-agent sources add email INBOX
+
+# X/Twitter: один твит по URL (syndication API); несколько твитов — несколько источников
+kb-agent sources add x https://x.com/user/status/1234567890
 
 # Включить/выключить источник
 kb-agent sources enable tg_ragnarokzone

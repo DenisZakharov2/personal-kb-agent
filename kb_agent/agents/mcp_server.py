@@ -727,6 +727,11 @@ _LIST_TOOLS: list[Tool] = [
                     "minimum": 0.0,
                     "maximum": 1.0,
                 },
+                "rerank": {
+                    "type": "boolean",
+                    "description": "Переоценить выдачу cross-encoder reranker-ом (extra rerank)",
+                    "default": False,
+                },
             },
             "required": ["query"],
             "additionalProperties": False,
@@ -770,6 +775,29 @@ _LIST_TOOLS: list[Tool] = [
                 },
             },
             "required": ["session_id"],
+            "additionalProperties": False,
+        },
+    ),
+    _write_tool(
+        "kb_propose_merge",
+        "Создать pending-запрос на слияние двух заметок (keep остаётся, drop архивируется). Применяется только после подтверждения человеком: kb-agent confirm <change_id>.",
+        {
+            "type": "object",
+            "properties": {
+                "keep_note_id": {
+                    "type": "string",
+                    "description": "ID основной заметки",
+                },
+                "drop_note_id": {
+                    "type": "string",
+                    "description": "ID заметки-дубля (будет заархивирована)",
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Причина слияния (для diff)",
+                },
+            },
+            "required": ["keep_note_id", "drop_note_id"],
             "additionalProperties": False,
         },
     ),
@@ -1630,6 +1658,10 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
                     include_private=False,
                     alpha=alpha,
                 )
+                if bool(arguments.get("rerank", getattr(config, "reranker_enabled", False))):
+                    from kb_agent.core.reranker import Reranker, rerank_hits
+
+                    hybrid_results = rerank_hits(query, hybrid_results, Reranker(config=config))
                 lines = [f"## Гибридный поиск: {query}", f"Найдено: {len(hybrid_results)}", ""]
                 hybrid_items: list[SearchItem] = []
                 for hit in hybrid_results:
@@ -1701,6 +1733,39 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
             return (
                 [TextContent(type="text", text=summary_text)],
                 {"session_id": session_id, "summary": summary_text},
+            )
+
+        elif name == "kb_propose_merge":
+            keep_id = str(arguments.get("keep_note_id") or "").strip()
+            drop_id = str(arguments.get("drop_note_id") or "").strip()
+            if not keep_id or not drop_id:
+                return _error_result(
+                    "invalid_argument", "Поля 'keep_note_id' и 'drop_note_id' обязательны"
+                )
+            if keep_id == drop_id:
+                return _error_result(
+                    "invalid_argument", "keep_note_id и drop_note_id должны различаться"
+                )
+            if state.get_note(keep_id) is None or state.get_note(drop_id) is None:
+                return _error_result("not_found", "Одна из заметок не найдена")
+            reason = str(arguments.get("reason") or "")
+            pm_merge = PendingManager(state, config)
+            merge_change_id = pm_merge.create_change(
+                action="merge_notes",
+                entity_type="note",
+                entity_id=drop_id,
+                parameters={"keep_note_id": keep_id, "drop_note_id": drop_id},
+                diff=reason or None,
+                created_by="mcp:kb_propose_merge",
+            )
+            return _ok_text(
+                "## Pending-запрос на слияние заметок\n"
+                f"change_id: {merge_change_id}\n"
+                f"Оставить: {keep_id}\nЗаархивировать: {drop_id}\n"
+                f"{'Причина: ' + reason if reason else ''}\n"
+                "Статус: pending (ожидает подтверждения)\n"
+                "Чтобы применить, выполните команду человека: "
+                f"`kb-agent confirm {merge_change_id}`."
             )
 
         elif name == "kb_detect_contradictions":

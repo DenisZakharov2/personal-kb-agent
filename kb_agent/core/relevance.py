@@ -16,10 +16,13 @@ Scoring (P2-03):
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 
 from kb_agent.utils.spam import SPAM_PATTERNS
+
+logger = logging.getLogger(__name__)
 
 _WORD_RE = re.compile(r"[а-яёa-z0-9]{2,}", re.IGNORECASE)
 
@@ -233,11 +236,12 @@ class RelevanceResult:
 class RelevanceGate:
     """Оценивает сырой материал на релевантность профилю пользователя."""
 
-    def __init__(self, profile: dict) -> None:
+    def __init__(self, profile: dict, embedding_engine=None) -> None:  # type: ignore[no-untyped-def]
         if not isinstance(profile, dict):
             raise TypeError("профиль должен быть словарём")
 
         self.profile = profile
+        self.embedding_engine = embedding_engine
 
         topics = profile.get("topics", [])
         if not isinstance(topics, list):
@@ -257,12 +261,15 @@ class RelevanceGate:
 
     @staticmethod
     def _tokens(text: str) -> set[str]:
-        """Нормализует текст во множество токенов (слова/цифры, без пунктуации).
+        """Нормализует текст во множество стеммированных токенов.
 
-        Исключает стоп-слова (союзы, предлоги) и слишком короткие токены.
+        Исключает стоп-слова (союзы, предлоги) и слишком короткие токены;
+        стемминг RU/EN (utils.stemmer) связывает формы одного слова.
         """
+        from kb_agent.utils.stemmer import stem_word
+
         tokens = _WORD_RE.findall(text or "")
-        return {t for t in tokens if t not in STOP_WORDS}
+        return {stem_word(t) for t in tokens if t not in STOP_WORDS}
 
     @staticmethod
     def _coverage(query_tokens: set[str], text_tokens: set[str]) -> float:
@@ -325,11 +332,35 @@ class RelevanceGate:
         # Итоговый скор — максимум из тематического и goal/tasks.
         score = max(topic_score, goal_task_score)
 
+        # P4: embedding-boost — семантическое сходство с профилем спасает
+        # парафразы без ключевых слов; keyword-проход не ухудшаем (max).
+        embedding_note = ""
+        engine = self.embedding_engine
+        if engine is not None:
+            try:
+                if engine.is_available():
+                    from kb_agent.core.embeddings import _cosine_similarity
+
+                    profile_text = " ".join(p for p in (self.goal, self.tasks, *self.topics) if p)
+                    profile_vec = engine.embed(profile_text)
+                    text_vec = engine.embed(text)
+                    if profile_vec is not None and text_vec is not None:
+                        cosine = max(
+                            0.0,
+                            _cosine_similarity(profile_vec.embedding, text_vec.embedding),
+                        )
+                        combined = 0.5 * score + 0.5 * cosine
+                        if combined > score:
+                            score = combined
+                            embedding_note = f", embedding cosine={cosine:.2f}"
+            except Exception as exc:  # noqa: BLE001 - эмбеддинг не должен ронять гейт
+                logger.debug("Embedding-boost в Relevance Gate пропущен: %s", exc)
+
         # 5. Порог релевантности (настраиваемый)
         if score >= self.threshold:
             return RelevanceResult(
                 relevant=True,
-                reason=f"соответствует профилю ({score:.0%})",
+                reason=f"соответствует профилю ({score:.0%}{embedding_note})",
                 score=score,
             )
         elif score >= self.threshold / 2:

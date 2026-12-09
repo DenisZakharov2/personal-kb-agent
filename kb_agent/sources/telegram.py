@@ -77,10 +77,70 @@ def _fetch_channel_html(url: str, channel: str, *, attempts: int = 3) -> str:
     raise RuntimeError(f"Не удалось открыть {channel} ({last_error})")
 
 
+def _fetch_via_telethon_sync(channel: str, limit: int) -> list[dict] | None:
+    """Fallback через Telethon (extra telegram), если заданы KB_TELEGRAM_API_ID/HASH.
+
+    Возвращает None, когда fallback не настроен/недоступен.
+    """
+    try:
+        from kb_agent.config import load_config
+
+        config = load_config()
+        api_id = (getattr(config, "telegram_api_id", "") or "").strip()
+        api_hash = (getattr(config, "telegram_api_hash", "") or "").strip()
+    except Exception:  # noqa: BLE001
+        return None
+    if not api_id or not api_hash:
+        return None
+    try:
+        import asyncio
+
+        from telethon import TelegramClient  # type: ignore[import-not-found]
+    except ImportError:
+        logger.warning("Telethon не установлен (extra telegram) — fallback недоступен")
+        return None
+
+    async def _run() -> list[dict]:
+        client = TelegramClient(None, int(api_id), api_hash)
+        await client.start()
+        try:
+            entity = await client.get_entity(channel)
+            posts: list[dict] = []
+            async for message in client.iter_messages(entity, limit=limit if limit > 0 else None):
+                text = (message.message or "").strip()
+                if not text:
+                    continue
+                posts.append(
+                    {
+                        "channel": channel,
+                        "message_id": str(message.id),
+                        "date": message.date.isoformat() if message.date else "",
+                        "link": f"https://t.me/{channel}/{message.id}",
+                        "text": text,
+                        "spam_reason": detect_spam(text),
+                    }
+                )
+            return list(reversed(posts))
+        finally:
+            await client.disconnect()
+
+    try:
+        return asyncio.run(_run())
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Telethon fallback для %s не удался: %s", channel, exc)
+        return None
+
+
 def fetch_channel_posts(channel: str, limit: int) -> list[dict]:
     """Скачивает посты из публичного канала t.me/s/<channel>."""
     url = f"https://t.me/s/{channel}"
-    html = _fetch_channel_html(url, channel)
+    try:
+        html = _fetch_channel_html(url, channel)
+    except RuntimeError:
+        fallback = _fetch_via_telethon_sync(channel, limit)
+        if fallback is not None:
+            return fallback
+        raise
 
     soup = BeautifulSoup(html, "html.parser")
     # Сообщения на странице идут от старых к новым — берём последние limit

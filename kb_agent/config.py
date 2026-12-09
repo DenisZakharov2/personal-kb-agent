@@ -178,6 +178,14 @@ class AppConfig(BaseModel):
         default="",
         description="API-ключ embeddings endpoint (пусто — openai_api_key)",
     )
+    reranker_enabled: bool = Field(
+        default=False,
+        description="Включать ли cross-encoder rerank в гибридном поиске по умолчанию",
+    )
+    reranker_model: str = Field(
+        default="BAAI/bge-reranker-v2-m3",
+        description="Cross-encoder модель для rerank",
+    )
 
     # LLM
     llm_provider: str = Field(
@@ -229,6 +237,19 @@ class AppConfig(BaseModel):
         default="",
         description="Chat ID получателя дайджеста в Telegram",
     )
+    telegram_api_id: str = Field(
+        default="",
+        description="API ID Telethon (fallback сбора Telegram при блоке t.me)",
+    )
+    telegram_api_hash: str = Field(
+        default="",
+        description="API hash Telethon (fallback сбора Telegram)",
+    )
+    email_imap_host: str = Field(
+        default="", description="Хост IMAP для источника email (напр. imap.gmail.com)"
+    )
+    email_imap_user: str = Field(default="", description="Пользователь IMAP")
+    email_imap_password: str = Field(default="", description="Пароль IMAP (лучше app-password)")
     youtube_channels: str = Field(
         default="",
         description="Каналы YouTube через запятую (используются при создании sources.yaml)",
@@ -376,6 +397,11 @@ def load_config(env_file: str | None = None) -> AppConfig:
         "KB_TELEGRAM_CHANNELS": "telegram_channels",
         "KB_TELEGRAM_BOT_TOKEN": "telegram_bot_token",
         "KB_TELEGRAM_CHAT_ID": "telegram_chat_id",
+        "KB_TELEGRAM_API_ID": "telegram_api_id",
+        "KB_TELEGRAM_API_HASH": "telegram_api_hash",
+        "KB_EMAIL_IMAP_HOST": "email_imap_host",
+        "KB_EMAIL_IMAP_USER": "email_imap_user",
+        "KB_EMAIL_IMAP_PASSWORD": "email_imap_password",
         "KB_YOUTUBE_CHANNELS": "youtube_channels",
         "KB_YT_MONTHS": "yt_months",
         "KB_YT_SUB_LANGS": "yt_sub_langs",
@@ -384,6 +410,8 @@ def load_config(env_file: str | None = None) -> AppConfig:
         "KB_EMBEDDING_MODEL": "embedding_model",
         "KB_EMBEDDING_BASE_URL": "embedding_base_url",
         "KB_EMBEDDING_API_KEY": "embedding_api_key",
+        "KB_RERANKER_ENABLED": "reranker_enabled",
+        "KB_RERANKER_MODEL": "reranker_model",
         "KB_LOCAL_PROCESSING_MODE": "local_processing_mode",
         "KB_REDACT_FIELDS": "redact_fields",
         "KB_REDACT_SOURCES": "redact_sources",

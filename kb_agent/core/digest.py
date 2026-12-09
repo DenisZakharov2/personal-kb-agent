@@ -158,7 +158,12 @@ def build_digest(
 {notes_md}
 
 Составьте дайджест согласно инструкции выше."""
-    system_prompt = get_prompt_text("digest_prompt.md", config) or DIGEST_SYSTEM_PROMPT
+    from kb_agent.utils.language import detect_language
+
+    if detect_language(notes_md) == "en":
+        system_prompt = get_prompt_text("digest_prompt_en.md", config) or DIGEST_SYSTEM_PROMPT
+    else:
+        system_prompt = get_prompt_text("digest_prompt.md", config) or DIGEST_SYSTEM_PROMPT
     response = llm.complete(
         [
             {"role": "system", "content": system_prompt},

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 import yaml
 
-from kb_agent.config import AppConfig
+from kb_agent.config import AppConfig, get_prompt_text
 from kb_agent.core.prompts import (
     SUMMARIZE_PROMPT_NAME,
     ensure_prompt_seeded,
@@ -155,9 +155,17 @@ class Pipeline:
         # чтобы работали откат промпта и self-improve.
         ensure_prompt_seeded(self.config, self.state)
 
-        # Загружаем профиль и настраиваем Relevance Gate
+        # Загружаем профиль и настраиваем Relevance Gate (+embedding-boost P4:
+        # движок создаётся лениво, модель грузится только при реальном embed).
         profile = self._load_profile()
-        self.relevance = RelevanceGate(profile)
+        try:
+            from kb_agent.core.embeddings import EmbeddingEngine
+
+            embedding_engine = EmbeddingEngine(config=self.config)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Relevance Gate без embeddings: %s", exc)
+            embedding_engine = None
+        self.relevance = RelevanceGate(profile, embedding_engine=embedding_engine)
         logger.info("Профиль загружен: темы=%s", list(self.relevance.topics))
 
         # Шаг 1: Сбор из всех активных источников в raw_queue
@@ -351,6 +359,13 @@ class Pipeline:
                 # Активная версия промпта берётся из prompt_history (её можно
                 # редактировать и откатывать через self-improve).
                 summarize_prompt = get_active_system_prompt(self.state, SUMMARIZE_PROMPT_NAME)
+                # P4 multilingual: для англоязычных источников — EN-промпт.
+                from kb_agent.utils.language import detect_language
+
+                if detect_language(item["raw_text"] or "") == "en":
+                    en_prompt = get_prompt_text("summarize_prompt_en.md", self.config)
+                    if en_prompt:
+                        summarize_prompt = en_prompt
                 summary = self.llm.summarize_structured(
                     raw_text=item["raw_text"] or "",
                     source_type=source_type,

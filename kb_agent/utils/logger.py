@@ -7,9 +7,12 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import logging.handlers
+import os
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 _SECRET_PATTERNS = [
@@ -57,7 +60,24 @@ def _has_file_handler(logger: logging.Logger, path: Path) -> bool:
     )
 
 
+class JsonFormatter(logging.Formatter):
+    """Структурированный JSON-лог: одна запись — один JSON-объект (P4)."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        payload: dict[str, object] = {
+            "ts": datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat(),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }
+        if record.exc_info and record.exc_info[0] is not None:
+            payload["exc_info"] = self.formatException(record.exc_info)
+        return json.dumps(payload, ensure_ascii=False, default=str)
+
+
 def _make_formatter() -> logging.Formatter:
+    if os.environ.get("KB_LOG_JSON", "").strip().lower() in ("1", "true", "yes"):
+        return JsonFormatter()
     return logging.Formatter(_LOGGER_FORMAT)
 
 

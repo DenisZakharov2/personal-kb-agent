@@ -54,6 +54,8 @@ Issues = "https://github.com/DenisZakharov2/personal-kb-agent/issues"
 dev = [
     # pytest < 9.0.3 уязвим (PYSEC-2026-1845). Версия согласована с uv.lock.
     "pytest>=9.0.3,<10",
+    "fastapi>=0.110,<1",
+    "uvicorn>=0.29,<1",
     "ruff>=0.8,<1",
     "mypy>=1.10,<2",
     "pip-audit>=2.7,<3",
@@ -62,6 +64,20 @@ dev = [
 ]
 semantic = [
     "sentence-transformers>=2.2,<4",
+]
+rerank = [
+    "sentence-transformers>=2.2,<4",
+]
+webui = [
+    "fastapi>=0.110,<1",
+    "uvicorn>=0.29,<1",
+]
+telegram = [
+    "telethon>=1.36,<2",
+]
+otel = [
+    "opentelemetry-api>=1.25,<2",
+    "opentelemetry-sdk>=1.25,<2",
 ]
 
 [build-system]

@@ -22,7 +22,7 @@ from dataclasses import dataclass
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
-from kb_agent.config import AppConfig
+from kb_agent.config import AppConfig, get_prompt_text
 from kb_agent.processing.privacy import Redactor, is_local_provider
 from kb_agent.utils.logger import setup_logger
 
@@ -268,6 +268,22 @@ class LLMClient:
             )
 
     def complete(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        model: str | None = None,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+    ) -> LLMResponse:
+        """Обёртка с OTel-span (no-op без extra otel) вокруг _complete_impl."""
+        from kb_agent.utils.observability import llm_span
+
+        with llm_span("llm.complete", model=model or self.model, provider=self.provider):
+            return self._complete_impl(
+                messages, model=model, temperature=temperature, max_tokens=max_tokens
+            )
+
+    def _complete_impl(
         self,
         messages: list[dict[str, str]],
         *,
@@ -638,19 +654,24 @@ class LLMClient:
             f"\nДопустимые темы (выберите ровно одну): {', '.join(topics)}" if topics else ""
         )
         if system_prompt is None:
-            system_prompt = (
-                "Вы — опытный редактор базы знаний. Прочитайте сырой текст источника "
-                "и верните структурированную заметку в формате JSON — только JSON, "
-                "без любого другого текста.\n"
-                "Обязательные поля: title (краткий заголовок), content (полный текст "
-                "заметки в формате Markdown), tags (список тегов, массив строк), "
-                f"topic (одна из допустимых тем{topics_hint}).\n"
-                "Опциональные поля: entities (список найденных сущностей — люди, "
-                "организации, места, концепты), key_claims (ключевые утверждения и "
-                "факты), confidence (ваша уверенность в точности суммаризации, 0.0-1.0).\n"
-                "Не придумывайте фактов, которых нет в тексте. "
-                "Если информации мало — честно укажите это в контенте."
-            )
+            from kb_agent.utils.language import detect_language as _detect_lang
+
+            if _detect_lang(raw_text) == "en":
+                system_prompt = get_prompt_text("summarize_prompt_en.md", self.config)
+            if not system_prompt:
+                system_prompt = (
+                    "Вы — опытный редактор базы знаний. Прочитайте сырой текст источника "
+                    "и верните структурированную заметку в формате JSON — только JSON, "
+                    "без любого другого текста.\n"
+                    "Обязательные поля: title (краткий заголовок), content (полный текст "
+                    "заметки в формате Markdown), tags (список тегов, массив строк), "
+                    f"topic (одна из допустимых тем{topics_hint}).\n"
+                    "Опциональные поля: entities (список найденных сущностей — люди, "
+                    "организации, места, концепты), key_claims (ключевые утверждения и "
+                    "факты), confidence (ваша уверенность в точности суммаризации, 0.0-1.0).\n"
+                    "Не придумывайте фактов, которых нет в тексте. "
+                    "Если информации мало — честно укажите это в контенте."
+                )
         from kb_agent.utils.language import detect_language
 
         detected_language = detect_language(raw_text)

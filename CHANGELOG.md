@@ -20,6 +20,14 @@
 - **Semantic/Hybrid Search:** таблица `note_embeddings`, `kb-agent reindex-embeddings`,
   MCP-инструменты `kb_semantic_search` / `kb_hybrid_search`; модель
   `intfloat/multilingual-e5-small` через extra `semantic` (sentence-transformers)
+- **Optional-добивка roadmap:** pending-слияния заметок (`merge_notes`, миграция 31; CLI
+  `update suggest-merges --pending`, MCP `kb_propose_merge`), EN-промпты суммаризации/ответов/
+  дайджеста с выбором по языку источника, русский стемминг поисковых запросов (FTS5 prefix),
+  embedding-boost в Relevance Gate, cross-encoder reranker (`kb_hybrid_search` с `rerank=true`),
+  источники Email (IMAP) и X (syndication), локальный Web UI (`kb-agent webui`, extra `webui`),
+  метрики (`kb-agent metrics`), JSON-логи (`KB_LOG_JSON=true`), опциональный OpenTelemetry-span
+  LLM-вызовов (extra `otel`), Telethon-fallback сбора Telegram, `kb-agent watch-local`,
+  переимпорт изменившихся локальных файлов и пользовательские расширения local_files
 - **P4 — поиск, дайджест/MOC и память 2.0:** alpha-гибрид (`score = alpha·fts + (1−alpha)·cosine`),
   провайдеры embeddings ollama/openai/custom + `KB_EMBEDDING_*`, авто-эмбеддинг заметок в конвейере,
   MCP `kb_ask_with_sources`; таблица `digests` и история, `kb-agent digest --output vault|stdout|telegram`,
