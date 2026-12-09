@@ -193,5 +193,37 @@ def moc_command() -> None:
         state.close()
 
 
+# Семантический поиск (P2-C).
+@app.command(
+    name="reindex-embeddings",
+    help="Переиндексировать эмбеддинги всех заметок для семантического поиска",
+)
+def reindex_embeddings_command() -> None:
+    """Пересчитывает эмбеддинги всех заметок и сохраняет в note_embeddings."""
+    from kb_agent.config import load_config
+    from kb_agent.core.embeddings import EmbeddingEngine
+    from kb_agent.storage.state import StateManager
+
+    config = load_config()
+    state = StateManager(config.db_file)
+    state.init_db()
+    engine = EmbeddingEngine()
+    try:
+        if not engine.is_available():
+            typer.echo(
+                "semantic search недоступен: установите sentence-transformers "
+                "(pip install sentence-transformers)",
+                err=True,
+            )
+            raise typer.Exit(code=1)
+        stats = engine.embed_notes(state)
+        typer.echo(
+            f"Эмбеддинги: индексировано={stats['indexed']}, "
+            f"пропущено={stats['skipped']}, ошибок={stats['errors']}"
+        )
+    finally:
+        state.close()
+
+
 if __name__ == "__main__":
     app()

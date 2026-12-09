@@ -35,6 +35,7 @@ from pydantic import BaseModel, Field, ValidationError
 from kb_agent import __version__
 from kb_agent.config import AppConfig, load_config
 from kb_agent.core.digest import build_digest, build_moc
+from kb_agent.core.embeddings import EmbeddingEngine
 from kb_agent.core.insights import InsightsEngine
 from kb_agent.core.search import SearchEngine
 from kb_agent.processing.llm_client import LLMClient
@@ -630,6 +631,71 @@ _LIST_TOOLS: list[Tool] = [
         {
             "type": "object",
             "properties": {},
+            "additionalProperties": False,
+        },
+    ),
+    _read_only_tool(
+        "kb_semantic_search",
+        "Семантический поиск заметок по смысловому сходству (эмбеддинги). Возвращает заметки с оценкой сходства.",
+        {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Поисковый запрос на естественном языке",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Максимум результатов",
+                    "default": 10,
+                    "minimum": 1,
+                    "maximum": 50,
+                },
+                "min_similarity": {
+                    "type": "number",
+                    "description": "Минимальное косинусное сходство (0.0-1.0)",
+                    "default": 0.3,
+                    "minimum": 0.0,
+                    "maximum": 1.0,
+                },
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+    ),
+    _read_only_tool(
+        "kb_hybrid_search",
+        "Гибридный поиск: FTS5 (ключевые слова) + семантический поиск. Объединяет результаты по note_id.",
+        {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Поисковый запрос на естественном языке",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Максимум результатов",
+                    "default": 10,
+                    "minimum": 1,
+                    "maximum": 50,
+                },
+                "min_similarity": {
+                    "type": "number",
+                    "description": "Минимальное косинусное сходство для семантической части (0.0-1.0)",
+                    "default": 0.3,
+                    "minimum": 0.0,
+                    "maximum": 1.0,
+                },
+                "fts_limit": {
+                    "type": "integer",
+                    "description": "Лимит для FTS5 части",
+                    "default": 20,
+                    "minimum": 1,
+                    "maximum": 100,
+                },
+            },
+            "required": ["query"],
             "additionalProperties": False,
         },
     ),
@@ -1242,6 +1308,88 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
             except Exception as exc:
                 logger.exception("Ошибка формирования MOC")
                 return _error_result("internal_error", f"Не удалось сформировать MOC: {exc}")
+
+        elif name == "kb_semantic_search":
+            query = arguments.get("query", "") or ""
+            if not query:
+                return _error_result("invalid_argument", "Поле 'query' обязательно")
+            limit = int(arguments.get("limit", 10) or 10)
+            limit = max(1, min(limit, 50))
+            min_similarity = float(arguments.get("min_similarity", 0.3) or 0.3)
+            min_similarity = max(0.0, min(min_similarity, 1.0))
+            semantic_engine: EmbeddingEngine = EmbeddingEngine()
+            if not semantic_engine.is_available():
+                return _error_result(
+                    "internal_error",
+                    "sentence-transformers не установлен. Установите: pip install sentence-transformers",
+                )
+            try:
+                semantic_results = semantic_engine.semantic_search(
+                    state,
+                    query,
+                    limit=limit,
+                    min_similarity=min_similarity,
+                )
+                lines = [
+                    f"## Семантический поиск: {query}",
+                    f"Найдено: {len(semantic_results)}",
+                    "",
+                ]
+                for hit in semantic_results:
+                    title = hit.get("title") or "(без названия)"
+                    sim = hit.get("similarity")
+                    sim_str = f" (сходство: {sim:.3f})" if sim is not None else ""
+                    lines.append(f"- [{hit['note_id']}] {title}{sim_str}")
+                    if hit.get("content"):
+                        preview = hit["content"][:200].replace("\n", " ")
+                        lines.append(f"  {preview}{'…' if len(hit['content']) > 200 else ''}")
+                if not semantic_results:
+                    lines.append("Заметок не найдено.")
+                return _ok_text("\n".join(lines))
+            except Exception as exc:
+                logger.exception("Ошибка семантического поиска")
+                return _error_result("internal_error", f"Ошибка семантического поиска: {exc}")
+
+        elif name == "kb_hybrid_search":
+            query = arguments.get("query", "") or ""
+            if not query:
+                return _error_result("invalid_argument", "Поле 'query' обязательно")
+            limit = int(arguments.get("limit", 10) or 10)
+            limit = max(1, min(limit, 50))
+            min_similarity = float(arguments.get("min_similarity", 0.3) or 0.3)
+            min_similarity = max(0.0, min(min_similarity, 1.0))
+            fts_limit = int(arguments.get("fts_limit", 20) or 20)
+            fts_limit = max(1, min(fts_limit, 100))
+            hybrid_engine: EmbeddingEngine = EmbeddingEngine()
+            if not hybrid_engine.is_available():
+                return _error_result(
+                    "internal_error",
+                    "sentence-transformers не установлен. Установите: pip install sentence-transformers",
+                )
+            try:
+                hybrid_results = hybrid_engine.hybrid_search(
+                    state,
+                    query,
+                    limit=limit,
+                    min_similarity=min_similarity,
+                    fts_limit=fts_limit,
+                )
+                lines = [f"## Гибридный поиск: {query}", f"Найдено: {len(hybrid_results)}", ""]
+                for hit in hybrid_results:
+                    title = hit.get("title") or "(без названия)"
+                    stype = hit.get("search_type", "?")
+                    sim = hit.get("similarity")
+                    sim_str = f" (сходство: {sim:.3f})" if sim is not None else ""
+                    lines.append(f"- [{hit['note_id']}] [{stype}] {title}{sim_str}")
+                    if hit.get("content"):
+                        preview = hit["content"][:200].replace("\n", " ")
+                        lines.append(f"  {preview}{'…' if len(hit['content']) > 200 else ''}")
+                if not hybrid_results:
+                    lines.append("Заметок не найдено.")
+                return _ok_text("\n".join(lines))
+            except Exception as exc:
+                logger.exception("Ошибка гибридного поиска")
+                return _error_result("internal_error", f"Ошибка гибридного поиска: {exc}")
 
         else:
             return _error_result("unknown_tool", f"Неизвестный инструмент: {name}")

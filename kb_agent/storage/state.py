@@ -12,7 +12,7 @@ import sqlite3
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, cast
 
 from typing_extensions import Self
 
@@ -388,6 +388,21 @@ _SCHEMA = [
             content,
             tags
         );
+        """,
+    ),
+    (
+        26,
+        """
+        CREATE TABLE IF NOT EXISTS note_embeddings (
+            note_id TEXT PRIMARY KEY,
+            embedding TEXT NOT NULL,
+            model TEXT NOT NULL,
+            dimension INTEGER NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+            FOREIGN KEY (note_id) REFERENCES notes(note_id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_note_embeddings_model ON note_embeddings(model);
         """,
     ),
 ]
@@ -1927,6 +1942,7 @@ class StateManager:
             "raw_queue",
             "notes",
             "note_raw_content",
+            "note_embeddings",
             "feedback",
             "prompt_history",
             "generation_log",
@@ -1939,3 +1955,143 @@ class StateManager:
         row = conn.execute("SELECT state, COUNT(*) AS c FROM raw_queue GROUP BY state").fetchall()
         result["queue_by_state"] = {r["state"]: r["c"] for r in row}
         return result
+
+    def save_embedding(
+        self,
+        note_id: str,
+        embedding: list[float],
+        model: str,
+        dimension: int,
+    ) -> None:
+        """Сохраняет или обновляет эмбеддинг заметки.
+
+        Эмбеддинг сериализуется в JSON-строку и хранится в колонке ``embedding``.
+        """
+        import json
+
+        conn = self.connect()
+        embedding_json = json.dumps(embedding)
+        conn.execute(
+            """
+            INSERT INTO note_embeddings (note_id, embedding, model, dimension, updated_at)
+            VALUES (?, ?, ?, ?, datetime('now'))
+            ON CONFLICT(note_id) DO UPDATE SET
+                embedding = excluded.embedding,
+                model = excluded.model,
+                dimension = excluded.dimension,
+                updated_at = datetime('now')
+            """,
+            (note_id, embedding_json, model, dimension),
+        )
+        conn.commit()
+
+    def get_embedding(self, note_id: str) -> list[float] | None:
+        """Возвращает эмбеддинг заметки по note_id или None, если не найден."""
+        import json
+
+        conn = self.connect()
+        row = conn.execute(
+            "SELECT embedding FROM note_embeddings WHERE note_id = ?",
+            (note_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return cast(list[float], json.loads(row["embedding"]))
+
+    def list_embeddings(
+        self,
+        limit: int = 1000,
+        offset: int = 0,
+    ) -> list[dict]:
+        """Возвращает список всех сохранённых эмбеддингов."""
+        conn = self.connect()
+        rows = conn.execute(
+            """
+            SELECT note_id, embedding, model, dimension, created_at, updated_at
+            FROM note_embeddings
+            ORDER BY created_at DESC
+            LIMIT ? OFFSET ?
+            """,
+            (limit, offset),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def delete_embedding(self, note_id: str) -> bool:
+        """Удаляет эмбеддинг заметки. Возвращает True, если была удалена хотя бы одна строка."""
+        conn = self.connect()
+        cur = conn.execute("DELETE FROM note_embeddings WHERE note_id = ?", (note_id,))
+        conn.commit()
+        return cur.rowcount > 0
+
+    def semantic_search(
+        self,
+        query_embedding: list[float],
+        limit: int = 10,
+        min_similarity: float = 0.0,
+        include_archived: bool = False,
+        include_private: bool = True,
+    ) -> list[dict]:
+        """Семантический поиск заметок по косинусному сходству эмбеддингов.
+
+        Возвращает список заметок с полями: note_id, title, tags, topic,
+        content, similarity, source_id, canonical_url, file_path.
+        """
+        import json
+        import math
+
+        conn = self.connect()
+
+        # Загружаем все эмбеддинги и соответствующие заметки.
+        conditions: list[str] = []
+        params: list[object] = []
+        if not include_archived:
+            conditions.append("(n.is_archived = 0 OR n.is_archived IS NULL)")
+        if not include_private:
+            conditions.append("(n.is_private = 0 OR n.is_private IS NULL)")
+        where_clause = ""
+        if conditions:
+            where_clause = "WHERE " + " AND ".join(conditions)
+
+        rows = conn.execute(
+            f"""
+            SELECT n.note_id, n.title, n.tags, n.topic, n.source_id,
+                   n.canonical_url, n.file_path, n.content,
+                   e.embedding, e.model, e.dimension
+            FROM note_embeddings e
+            JOIN notes n ON n.note_id = e.note_id
+            {where_clause}
+            """,
+            params,
+        ).fetchall()
+
+        def cosine_similarity(a: list[float], b: list[float]) -> float:
+            dot = sum(x * y for x, y in zip(a, b))
+            na = math.sqrt(sum(x * x for x in a))
+            nb = math.sqrt(sum(y * y for y in b))
+            if na == 0 or nb == 0:
+                return 0.0
+            return dot / (na * nb)
+
+        results: list[dict] = []
+        for row in rows:
+            stored = json.loads(row["embedding"])
+            sim = cosine_similarity(query_embedding, stored)
+            if sim < min_similarity:
+                continue
+            results.append(
+                {
+                    "note_id": row["note_id"],
+                    "title": row["title"],
+                    "tags": row["tags"],
+                    "topic": row["topic"],
+                    "content": row["content"],
+                    "similarity": round(sim, 4),
+                    "source_id": row["source_id"],
+                    "canonical_url": row["canonical_url"],
+                    "file_path": row["file_path"],
+                    "model": row["model"],
+                }
+            )
+
+        results.sort(key=lambda r: r["similarity"], reverse=True)
+        return results[:limit]
