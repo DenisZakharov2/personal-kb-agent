@@ -1,20 +1,74 @@
 """Сборщик локальных файлов (P1).
 
-Сканирует указанную директорию на файлы .md/.txt/.markdown и пишет их
+Сканирует указанную директорию на файлы .md/.txt/.markdown/.pdf/.docx и пишет их
 содержимое в raw_queue. Использует хеш содержимого для дедупликации.
+
+Пропускает служебные директории (.obsidian, .git, node_modules, .venv и т.д.)
+и скрытые файлы (начинающиеся с точки).
 """
 
 from __future__ import annotations
 
 import hashlib
+import time
 from pathlib import Path
+
+import fitz  # PyMuPDF
+from docx import Document as DocxDocument
 
 from kb_agent.storage.state import StateManager
 from kb_agent.utils.logger import setup_logger
 
 logger = setup_logger("kb_agent.sources.local_files")
 
-SUPPORTED_EXTENSIONS = {".md", ".markdown", ".txt"}
+SUPPORTED_EXTENSIONS = {".md", ".markdown", ".txt", ".pdf", ".docx"}
+
+# Директории, которые всегда пропускаются при сканировании.
+IGNORED_DIRS = {
+    ".obsidian",
+    ".git",
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".pytest_cache",
+    "Arхив",
+    "Архив",
+    ".trash",
+}
+
+# Файлы, которые всегда пропускаются.
+IGNORED_FILES = {".DS_Store", "Thumbs.db"}
+
+
+def _is_ignored(path: Path, root: Path) -> bool:
+    """Проверяет, находится ли путь в игнорируемой директории или файле."""
+    # Пропускаем скрытые файлы и директории (начинаются с точки), кроме самой корневой.
+    for part in path.relative_to(root).parts:
+        if part.startswith(".") and part not in (".", ".."):
+            return True
+        if part in IGNORED_DIRS:
+            return True
+    return path.name in IGNORED_FILES
+
+
+def _extract_text(fpath: Path) -> str:
+    """Извлекает текст из файла в зависимости от расширения."""
+    suffix = fpath.suffix.lower()
+    if suffix in (".md", ".markdown", ".txt"):
+        return fpath.read_text(encoding="utf-8", errors="replace")
+    if suffix == ".pdf":
+        doc = fitz.open(str(fpath))
+        try:
+            return "\n".join(page.get_text() for page in doc)
+        finally:
+            doc.close()
+    if suffix == ".docx":
+        doc = DocxDocument(str(fpath))
+        return "\n".join(p.text for p in doc.paragraphs if p.text.strip())
+    raise ValueError(f"Неподдерживаемое расширение: {suffix}")
 
 
 def collect_local_files_source(
@@ -34,7 +88,9 @@ def collect_local_files_source(
         return {"source": "local_files", "new": 0, "skipped": 0, "error": "директория не найдена"}
 
     files = sorted(
-        p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in SUPPORTED_EXTENSIONS
+        p
+        for p in root.rglob("*")
+        if p.is_file() and p.suffix.lower() in SUPPORTED_EXTENSIONS and not _is_ignored(p, root)
     )
     if limit and limit > 0:
         files = files[:limit]
@@ -44,9 +100,13 @@ def collect_local_files_source(
 
     for fpath in files:
         try:
-            text = fpath.read_text(encoding="utf-8", errors="replace")
+            text = _extract_text(fpath)
         except OSError as exc:
             logger.warning("Не удалось прочитать %s: %s", fpath, exc)
+            skipped_count += 1
+            continue
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Ошибка извлечения текста из %s: %s", fpath, exc)
             skipped_count += 1
             continue
 
@@ -86,3 +146,29 @@ def collect_local_files_source(
         "new": new_count,
         "skipped": skipped_count,
     }
+
+
+def watch_local_files_source(
+    state: StateManager,
+    source_id: str,
+    watch_dir: str,
+    interval: int = 60,
+    limit: int = 50,
+) -> None:
+    """Режим наблюдения: повторно сканирует директорию каждые `interval` секунд.
+
+    Работает до прерывания (Ctrl+C). Подходит для запуска как отдельного
+    фонового процесса или через systemd/timer.
+    """
+    root = Path(watch_dir).expanduser().resolve()
+    if not root.is_dir():
+        logger.error("Директория не найдена: %s", root)
+        return
+
+    logger.info("Режим наблюдения за %s (интервал %sс)", root, interval)
+    try:
+        while True:
+            collect_local_files_source(state, source_id, watch_dir, limit)
+            time.sleep(interval)
+    except KeyboardInterrupt:
+        logger.info("Наблюдение остановлено пользователем.")
