@@ -143,3 +143,90 @@ class TestPipelineMergeSuggestions:
             assert parameters["drop_note_id"] != "old1"
         finally:
             pipeline.close()
+
+
+class TestAgentPromptEn:
+    """agent_prompt_en: файл, сидинг и выбор для EN-вопросов в SearchEngine."""
+
+    def test_en_file_synced_and_loadable(self, config):
+        from kb_agent.config import PROJECT_ROOT, get_prompt_text
+
+        text = get_prompt_text("agent_prompt_en.md", config)
+        assert text and len(text) > 200
+        assert "knowledge base assistant" in text
+        assert "In English" in text
+
+        assert PROJECT_ROOT is not None
+        config_text = (PROJECT_ROOT / "config/prompts/agent_prompt_en.md").read_text(
+            encoding="utf-8"
+        )
+        resource_text = (PROJECT_ROOT / "kb_agent/resources/prompts/agent_prompt_en.md").read_text(
+            encoding="utf-8"
+        )
+        assert config_text == resource_text == text
+
+    def test_seeded_as_active_prompt(self, config, state):
+        from kb_agent.core.prompts import AGENT_PROMPT_EN_NAME, ensure_prompt_seeded
+
+        ensure_prompt_seeded(config, state)
+        row = state.get_active_prompt(AGENT_PROMPT_EN_NAME)
+        assert row is not None
+        assert row["is_active"] == 1
+        assert row["prompt_type"] == "search"
+        assert "knowledge base assistant" in row["content"]
+
+    def _engine(self, config, state):
+        from types import SimpleNamespace
+
+        from kb_agent.core.search import SearchEngine
+
+        fake_llm = SimpleNamespace(is_source_excluded=lambda s: False)
+        return SearchEngine(config, state, fake_llm)
+
+    def test_en_query_prefers_active_en_over_ru(self, config, state):
+        from kb_agent.core.prompts import (
+            AGENT_PROMPT_EN_NAME,
+            DEFAULT_PROMPT_NAME,
+            ensure_prompt_seeded,
+        )
+
+        ensure_prompt_seeded(config, state)
+        state.save_prompt(
+            prompt_name=DEFAULT_PROMPT_NAME,
+            version=2,
+            content="RU ACTIVE MARKER",
+            prompt_type="search",
+            is_active=True,
+        )
+        state.save_prompt(
+            prompt_name=AGENT_PROMPT_EN_NAME,
+            version=2,
+            content="EN ACTIVE MARKER",
+            prompt_type="search",
+            is_active=True,
+        )
+        engine = self._engine(config, state)
+
+        en_query = "What is this text about neural networks and learning in general?"
+        ru_query = "Расскажи про нейросети и обучение моделей пожалуйста подробно"
+        assert engine._system_prompt_for(en_query, "DEFAULT") == "EN ACTIVE MARKER"
+        assert engine._system_prompt_for(ru_query, "DEFAULT") == "RU ACTIVE MARKER"
+
+    def test_en_query_falls_back_to_en_file_before_ru(self, config, state):
+        from kb_agent.core.prompts import AGENT_PROMPT_EN_NAME, ensure_prompt_seeded
+
+        ensure_prompt_seeded(config, state)
+        # Активного EN в БД нет — должен выбраться файл agent_prompt_en.md,
+        # а не активный RU agent_prompt.
+        conn = state.connect()
+        conn.execute(
+            "UPDATE prompt_history SET is_active = 0 WHERE prompt_name = ?",
+            (AGENT_PROMPT_EN_NAME,),
+        )
+        conn.commit()
+
+        engine = self._engine(config, state)
+        result = engine._system_prompt_for(
+            "What is this text about neural networks and learning in general?", "DEFAULT"
+        )
+        assert "This prompt is used for LLM search answers" in result

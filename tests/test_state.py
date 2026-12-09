@@ -274,10 +274,16 @@ class TestPromptSeedingFromResources:
 
         prompts_mod.ensure_prompt_seeded(config, state)
 
-        # Должны быть вызваны save_prompt для всех трёх промптов
-        assert len(calls) == 3, f"Ожидалось 3 вызова save_prompt, получено {len(calls)}"
+        # Должны быть вызваны save_prompt для всех четырёх промптов
+        # (включая agent_prompt_en — EN-вариант активного промпта).
+        assert len(calls) == 4, f"Ожидалось 4 вызова save_prompt, получено {len(calls)}"
         prompt_names = {call[1].get("prompt_name") or call[0][0] for call in calls}
-        assert prompt_names == {"agent_prompt", "summarize_prompt", "answer_prompt"}
+        assert prompt_names == {
+            "agent_prompt",
+            "agent_prompt_en",
+            "summarize_prompt",
+            "answer_prompt",
+        }
         # Все промпты получат одинаковое содержимое из agent_prompt.md
         for call in calls:
             content = call[1].get("content") or call[0][2]
