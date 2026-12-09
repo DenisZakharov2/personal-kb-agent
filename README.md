@@ -140,6 +140,7 @@ kb-agent moc --all
 
 # Optional: метрики базы, наблюдение за папкой, локальный Web UI (extra webui)
 kb-agent metrics
+kb-agent summarize-sessions   # авто-суммаризация сессий агента с накопившимися фактами
 kb-agent watch-local /home/user/Documents/notes --interval 300
 kb-agent webui --port 8000
 

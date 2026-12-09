@@ -151,6 +151,7 @@ from kb_agent.cli.commands.p3 import (
     detect_contradictions_command,
     export_graph_command,
     metrics_command,
+    summarize_sessions_command,
     watch_local_command,
     webui_command,
 )
@@ -163,6 +164,10 @@ app.command(
     name="cleanup-memories",
     help="Удалить истёкшие факты долговременной памяти агента",
 )(cleanup_memories_command)
+app.command(
+    name="summarize-sessions",
+    help="Суммаризировать сессии агента с накопившимися фактами",
+)(summarize_sessions_command)
 app.command(
     name="metrics",
     help="Показать метрики состояния базы (очередь, embeddings, память, LLM)",

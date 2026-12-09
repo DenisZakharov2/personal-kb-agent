@@ -90,7 +90,11 @@ def _read_env_file(path: Path) -> dict[str, str]:
         text = path.read_text(encoding="utf-8")
     except OSError:
         return env_vars
-    for raw_line in text.splitlines():
+    lines = text.splitlines()
+    index = 0
+    while index < len(lines):
+        raw_line = lines[index]
+        index += 1
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
@@ -102,6 +106,14 @@ def _read_env_file(path: Path) -> dict[str, str]:
         key, _, value = line.partition("=")
         key = key.strip()
         value = value.strip()
+        # Многострочное значение в двойных кавычках (python-dotenv-style):
+        # незакрытая кавычка — добавляем следующие строки до закрывающей.
+        if value.startswith('"') and value.count('"') % 2 == 1:
+            while index < len(lines):
+                value += "\n" + lines[index]
+                index += 1
+                if '"' in value.rsplit("\n", 1)[-1]:
+                    break
         # Удаляем инлайн-комментарии (не внутри кавычек)
         in_single = False
         in_double = False
@@ -185,6 +197,14 @@ class AppConfig(BaseModel):
     reranker_model: str = Field(
         default="BAAI/bge-reranker-v2-m3",
         description="Cross-encoder модель для rerank",
+    )
+    llm_judge_enabled: bool = Field(
+        default=False,
+        description="LLM-as-judge: вторая проверка сообщений с признаками prompt injection",
+    )
+    session_summary_min_messages: int = Field(
+        default=20,
+        description="Авто-суммаризация сессии после стольких новых фактов (0 — выключено)",
     )
 
     # LLM
@@ -412,6 +432,8 @@ def load_config(env_file: str | None = None) -> AppConfig:
         "KB_EMBEDDING_API_KEY": "embedding_api_key",
         "KB_RERANKER_ENABLED": "reranker_enabled",
         "KB_RERANKER_MODEL": "reranker_model",
+        "KB_LLM_JUDGE_ENABLED": "llm_judge_enabled",
+        "KB_SESSION_SUMMARY_MIN_MESSAGES": "session_summary_min_messages",
         "KB_LOCAL_PROCESSING_MODE": "local_processing_mode",
         "KB_REDACT_FIELDS": "redact_fields",
         "KB_REDACT_SOURCES": "redact_sources",

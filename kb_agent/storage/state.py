@@ -508,6 +508,12 @@ _SCHEMA = [
         DROP TABLE pending_changes_old;
         """,
     ),
+    (
+        32,
+        """
+        ALTER TABLE agent_sessions ADD COLUMN summarized_count INTEGER NOT NULL DEFAULT 0;
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = max(v for v, _ in _SCHEMA)
@@ -2067,7 +2073,20 @@ class StateManager:
             """,
             (session_id, summary),
         )
+        conn.execute(
+            "UPDATE agent_sessions SET summarized_count = message_count WHERE session_id = ?",
+            (session_id,),
+        )
         conn.commit()
+
+    def list_sessions(self, limit: int = 100) -> list[dict]:
+        """Все сессии агента (недавние первыми) для авто-суммаризации."""
+        conn = self.connect()
+        rows = conn.execute(
+            "SELECT * FROM agent_sessions ORDER BY last_seen_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     def recall_memories(
         self,

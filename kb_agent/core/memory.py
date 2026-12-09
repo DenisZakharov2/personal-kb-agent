@@ -111,6 +111,23 @@ class MemoryEngine:
             ranked.sort(key=lambda m: 0 if m.get("session_id") == current_session_id else 1)
         return ranked
 
+    def summarize_session_if_needed(self, session_id: str, *, min_new_messages: int = 20) -> bool:
+        """Авто-суммаризация: True, если сессия доссуммаризирована сейчас.
+
+        Срабатывает, когда с последней суммаризации скопилось не меньше
+        min_new_messages новых фактов этой сессии.
+        """
+        if min_new_messages <= 0:
+            return False
+        session = self.state.get_session(session_id)
+        if session is None:
+            return False
+        pending = int(session.get("message_count") or 0) - int(session.get("summarized_count") or 0)
+        if pending < min_new_messages:
+            return False
+        self.summarize_session(session_id)
+        return True
+
     def summarize_session(self, session_id: str) -> str:
         """Суммаризирует факты сессии через LLM и сохраняет в agent_sessions."""
         if self.llm is None:
