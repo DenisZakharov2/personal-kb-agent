@@ -60,6 +60,9 @@ dev = [
     "typing-extensions>=4.0,<5",
     "setuptools_scm>=8.0,<9",
 ]
+semantic = [
+    "sentence-transformers>=2.2,<4",
+]
 
 [build-system]
 requires = ["setuptools>=68", "wheel", "setuptools_scm>=8.0"]
