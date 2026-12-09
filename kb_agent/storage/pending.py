@@ -135,6 +135,35 @@ class PendingManager:
         ).fetchall()
         return [dict(row) for row in rows]
 
+    def has_pending_merge(self, keep_note_id: str, drop_note_id: str) -> bool:
+        """Есть ли уже pending-запрос merge_notes для этой пары (в любом порядке).
+
+        Используется pipeline при авто-подсказках слияний, чтобы не плодить
+        дубли pending-запросов для одной и той же пары заметок.
+        """
+        if not keep_note_id or not drop_note_id or keep_note_id == drop_note_id:
+            return False
+        pair = {keep_note_id, drop_note_id}
+        conn = self.state.connect()
+        rows = conn.execute(
+            """
+            SELECT parameters FROM pending_changes
+            WHERE action = 'merge_notes' AND status = 'pending'
+            """
+        ).fetchall()
+        for row in rows:
+            try:
+                parameters = json.loads(row["parameters"] or "{}")
+            except (TypeError, ValueError):
+                continue
+            existing = {
+                str(parameters.get("keep_note_id") or ""),
+                str(parameters.get("drop_note_id") or ""),
+            }
+            if existing == pair:
+                return True
+        return False
+
     # ---- Подтверждение и применение ----
 
     def confirm_change(self, change_id: str, revision: int, confirmed_by: str = "user") -> bool:
