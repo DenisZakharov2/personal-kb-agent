@@ -446,6 +446,32 @@ _SCHEMA = [
         ALTER TABLE notes ADD COLUMN confidence REAL;
         """,
     ),
+    (
+        29,
+        """
+        CREATE TABLE IF NOT EXISTS digests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            period TEXT NOT NULL,
+            period_start TEXT,
+            period_end TEXT,
+            file_path TEXT,
+            content_hash TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        """,
+    ),
+    (
+        30,
+        """
+        CREATE TABLE IF NOT EXISTS agent_sessions (
+            session_id TEXT PRIMARY KEY,
+            started_at TEXT NOT NULL DEFAULT (datetime('now')),
+            last_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+            message_count INTEGER NOT NULL DEFAULT 0,
+            summary TEXT
+        );
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = max(v for v, _ in _SCHEMA)
@@ -1579,6 +1605,37 @@ class StateManager:
             str(r["note_id"]): float(r["avg_score"]) for r in rows if r["avg_score"] is not None
         }
 
+    # ---- История дайджестов (P4) ----
+
+    def save_digest(
+        self,
+        period: str,
+        period_start: str | None,
+        period_end: str | None,
+        file_path: str | None,
+        content_hash: str | None,
+    ) -> int:
+        """Сохраняет запись о сформированном дайджесте. Возвращает id."""
+        conn = self.connect()
+        cur = conn.execute(
+            """
+            INSERT INTO digests (period, period_start, period_end, file_path, content_hash)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (period, period_start, period_end, file_path, content_hash),
+        )
+        conn.commit()
+        return int(cur.lastrowid or 0)
+
+    def list_digests(self, limit: int = 20) -> list[dict]:
+        """История дайджестов (новые первыми)."""
+        conn = self.connect()
+        rows = conn.execute(
+            "SELECT * FROM digests ORDER BY created_at DESC, id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
     def add_link(self, source_note_id: str, target_note_id: str, link_type: str) -> None:
         conn = self.connect()
         conn.execute(
@@ -1884,7 +1941,47 @@ class StateManager:
             (memory_id, content, tags),
         )
         c.commit()
+        if session_id:
+            self.touch_session(session_id)
         return memory_id
+
+    def touch_session(self, session_id: str) -> None:
+        """Создаёт/обновляет метаданные сессии агента (P4 memory 2.0)."""
+        conn = self.connect()
+        conn.execute(
+            """
+            INSERT INTO agent_sessions (session_id, started_at, last_seen_at, message_count)
+            VALUES (?, datetime('now'), datetime('now'), 1)
+            ON CONFLICT(session_id) DO UPDATE SET
+                last_seen_at = datetime('now'),
+                message_count = message_count + 1
+            """,
+            (session_id,),
+        )
+        conn.commit()
+
+    def get_session(self, session_id: str) -> dict | None:
+        """Метаданные сессии агента или None."""
+        conn = self.connect()
+        row = conn.execute(
+            "SELECT * FROM agent_sessions WHERE session_id = ?", (session_id,)
+        ).fetchone()
+        return dict(row) if row else None
+
+    def save_session_summary(self, session_id: str, summary: str) -> None:
+        """Сохраняет суммаризацию сессии (создаёт сессию при необходимости)."""
+        conn = self.connect()
+        conn.execute(
+            """
+            INSERT INTO agent_sessions (session_id, started_at, last_seen_at, message_count, summary)
+            VALUES (?, datetime('now'), datetime('now'), 0, ?)
+            ON CONFLICT(session_id) DO UPDATE SET
+                last_seen_at = datetime('now'),
+                summary = excluded.summary
+            """,
+            (session_id, summary),
+        )
+        conn.commit()
 
     def recall_memories(
         self,

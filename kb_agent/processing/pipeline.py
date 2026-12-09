@@ -12,6 +12,7 @@ import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import yaml
 
@@ -29,6 +30,9 @@ from kb_agent.storage.catalog import CatalogGenerator
 from kb_agent.storage.state import StateManager
 from kb_agent.storage.vault import VaultManager, atomic_write_text
 from kb_agent.utils.logger import setup_logger
+
+if TYPE_CHECKING:
+    from kb_agent.core.embeddings import EmbeddingEngine
 
 logger = setup_logger("kb_agent.processing.pipeline")
 
@@ -60,6 +64,23 @@ class Pipeline:
         self.vault = VaultManager(config)
         self.catalog = CatalogGenerator(self.vault)
         self.relevance: RelevanceGate | None = None
+        self._embedding_engine: EmbeddingEngine | None = None  # лениво, при первом embed
+
+    def _embed_note(self, note_id: str, content: str) -> None:
+        """Синхронно обновляет embedding заметки (P4); ошибки не роняют конвейер."""
+        try:
+            if self._embedding_engine is None:
+                from kb_agent.core.embeddings import EmbeddingEngine
+
+                self._embedding_engine = EmbeddingEngine(config=self.config)
+            engine = self._embedding_engine
+            if not engine.is_available():
+                return
+            result = engine.embed(content)
+            if result is not None:
+                self.state.save_embedding(note_id, result.embedding, result.model, result.dimension)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Авто-эмбеддинг заметки %s не выполнен: %s", note_id, exc)
 
     def _load_profile(self) -> dict:
         """Загружает user_profile.yaml или возвращает пустой профиль."""
@@ -163,6 +184,14 @@ class Pipeline:
         # Шаг 4: Запись Дайджест.md в vault
         digest_path = self._write_vault_digest(digest, tg_stats, yt_stats)
         logger.info("Дайджест записан: %s", digest_path)
+
+        # Плановая очистка истёкших фактов памяти агента (P4).
+        try:
+            removed_memories = self.state.cleanup_expired_memories()
+            if removed_memories:
+                logger.info("Удалено истёкших фактов памяти: %s", removed_memories)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Очистка истёкших фактов памяти пропущена: %s", exc)
 
         collection_errors = list(collection.errors or [])
         processing_failed = digest.get("failed", 0)
@@ -424,6 +453,8 @@ class Pipeline:
                     key_claims=list(summary.key_claims),
                     confidence=summary.confidence,
                 )
+                # Авто-эмбеддинг для семантического поиска (недоступен — тихо пропускаем).
+                self._embed_note(note_id, content)
 
                 # Исходное содержимое хранится отдельно от суммаризации,
                 # чтобы заметку можно было пересобрать другой моделью/промптом.

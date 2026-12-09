@@ -166,7 +166,9 @@ class TestBuildDigest:
         path = build_digest(state, LLMClient(config), config, period="daily")
         assert Path(path).exists()
         content = Path(path).read_text(encoding="utf-8")
-        assert "Ошибка формирования дайджеста" in content
+        # P4: при недоступном LLM — детерминированный fallback со списком заметок.
+        assert "[[n1]]" in content
+        assert "Ошибка формирования дайджеста" not in content
 
 
 class TestBuildMoc:
@@ -213,4 +215,6 @@ class TestBuildMoc:
         path = build_moc(state, LLMClient(config), config)
         assert Path(path).exists()
         content = Path(path).read_text(encoding="utf-8")
-        assert "Ошибка формирования MOC" in content
+        # P4: при недоступном LLM — детерминированный fallback со списком заметок.
+        assert "[[n1]]" in content
+        assert "Ошибка формирования MOC" not in content

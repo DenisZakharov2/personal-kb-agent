@@ -23,6 +23,25 @@ from kb_agent.utils.logger import setup_logger
 logger = setup_logger("kb_agent.commands.p3")
 
 
+def cleanup_memories_command(
+    json_output: bool = typer.Option(
+        False, "--json", "-j", help="Вывести результат в формате JSON"
+    ),
+) -> None:
+    """Удалить истёкшие факты долговременной памяти агента."""
+    config = load_config()
+    state = StateManager(config.db_file)
+    try:
+        state.init_db()
+        removed = state.cleanup_expired_memories()
+        if json_output:
+            _output_json({"removed": removed})
+        else:
+            typer.echo(f"Удалено истёкших фактов: {removed}")
+    finally:
+        state.close()
+
+
 def detect_contradictions_command(
     topic: str = typer.Option(None, "--topic", help="Проверять только эту тему"),
     json_output: bool = typer.Option(
