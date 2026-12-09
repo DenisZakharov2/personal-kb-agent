@@ -1609,30 +1609,25 @@ class StateManager:
 
         rows: list[sqlite3.Row] = []
         words = [w for w in query.split() if len(w) > 2]
+
         if words:
-            # FTS5 MATCH: оборачиваем каждое слово в кавычки, чтобы спецсимволы
-            # не ломали запрос (защита от синтаксических ошибок FTS).
+            # FTS5 MATCH: каждое слово в кавычках для защиты от спецсимволов
             match_query = " ".join(f'"{w}"' for w in words)
-            params: list = [match_query]
-            extra = ""
+            sql = """
+                SELECT m.* FROM memories_fts f
+                JOIN agent_memories m ON m.memory_id = f.memory_id
+                WHERE f MATCH ?
+                  AND (m.expires_at IS NULL OR m.expires_at > datetime('now'))
+                  AND m.importance >= ?
+            """
+            params: list = [match_query, min_importance]
             if session_id:
-                extra += " AND m.session_id = ?"
+                sql += " AND m.session_id = ?"
                 params.append(session_id)
+            sql += " ORDER BY m.importance DESC, m.created_at DESC LIMIT ?"
             params.append(limit)
             try:
-                rows = c.execute(
-                    f"""
-                    SELECT m.* FROM memories_fts f
-                    JOIN agent_memories m ON m.memory_id = f.memory_id
-                    WHERE memories_fts MATCH ?
-                      AND (m.expires_at IS NULL OR m.expires_at > datetime('now'))
-                      AND m.importance >= ?
-                      {extra}
-                    ORDER BY m.importance DESC, m.created_at DESC
-                    LIMIT ?
-                    """,
-                    (match_query, min_importance, *params[1:]),
-                ).fetchall()
+                rows = c.execute(sql, params).fetchall()
             except sqlite3.OperationalError:
                 rows = []
 
@@ -1658,6 +1653,7 @@ class StateManager:
                 + " ORDER BY importance DESC, created_at DESC LIMIT ?"
             )
             rows = c.execute(sql, params2).fetchall()
+
         return [dict(row) for row in rows]
 
     def list_memories(

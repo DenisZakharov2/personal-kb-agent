@@ -106,6 +106,20 @@ class TestStateMemoryMethods:
         rows = state.list_memories(limit=3)
         assert len(rows) == 3
 
+    def test_recall_with_session_id(self, state):
+        """Проверяет, что recall корректно фильтрует по session_id и не падает."""
+        mid1 = state.add_memory("важный факт про LLM", tags="llm,ai", session_id="sess-1", importance=5)
+        state.add_memory("другой факт", tags="other", session_id="sess-2", importance=3)
+
+        results = state.recall_memories("факт", session_id="sess-1", limit=10)
+        assert len(results) >= 1
+        assert any(r["memory_id"] == mid1 for r in results)
+        assert all(r["session_id"] == "sess-1" for r in results)
+
+        # Без session_id должны находиться оба
+        all_results = state.recall_memories("факт", limit=10)
+        assert len(all_results) >= 2
+
 
 class TestMcpMemoryTools:
     """MCP-инструменты kb_remember / kb_recall / kb_forget."""
