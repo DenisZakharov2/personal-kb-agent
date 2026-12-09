@@ -258,6 +258,11 @@ def update_suggest_merges_command(
         "-j",
         help="Вывести результат в формате JSON",
     ),
+    pending: bool = typer.Option(
+        False,
+        "--pending",
+        help="Создать pending-запросы на слияния (применяются через kb-agent confirm <id>)",
+    ),
 ) -> None:
     """Предложить слияния похожих заметок (общие теги/тема + схожие заголовки)."""
     config = load_config()
@@ -266,8 +271,26 @@ def update_suggest_merges_command(
         state.init_db()
         updater = KnowledgeUpdater(config, state)
         suggestions = updater.suggest_merges()
+        change_ids: list[str] = []
+        if pending:
+            from kb_agent.storage.pending import PendingManager
+
+            pm = PendingManager(state, config)
+            for item in suggestions:
+                change_id = pm.create_change(
+                    action="merge_notes",
+                    entity_type="note",
+                    entity_id=str(item["note_id_2"]),
+                    parameters={
+                        "keep_note_id": item["note_id_1"],
+                        "drop_note_id": item["note_id_2"],
+                    },
+                    diff=str(item["reason"]),
+                    created_by="cli:update-suggest-merges",
+                )
+                change_ids.append(change_id)
         if json_output:
-            _output_json({"suggestions": suggestions})
+            _output_json({"suggestions": suggestions, "pending_change_ids": change_ids})
         else:
             typer.echo("## Предложения по слиянию")
             typer.echo("")
@@ -278,5 +301,10 @@ def update_suggest_merges_command(
                     f"- {item['note_id_1']} '{item['title_1']}' <-> "
                     f"{item['note_id_2']} '{item['title_2']}': {item['reason']}"
                 )
+            if change_ids:
+                typer.echo("")
+                typer.echo("Созданы pending-запросы (применить: kb-agent confirm <id>):")
+                for change_id in change_ids:
+                    typer.echo(f"- {change_id}")
     finally:
         state.close()

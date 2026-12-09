@@ -150,6 +150,9 @@ from kb_agent.cli.commands.p3 import (
     cleanup_memories_command,
     detect_contradictions_command,
     export_graph_command,
+    metrics_command,
+    watch_local_command,
+    webui_command,
 )
 
 app.command(
@@ -160,6 +163,18 @@ app.command(
     name="cleanup-memories",
     help="Удалить истёкшие факты долговременной памяти агента",
 )(cleanup_memories_command)
+app.command(
+    name="metrics",
+    help="Показать метрики состояния базы (очередь, embeddings, память, LLM)",
+)(metrics_command)
+app.command(
+    name="watch-local",
+    help="Наблюдать за папкой локальных файлов и импортировать изменения",
+)(watch_local_command)
+app.command(
+    name="webui",
+    help="Запустить локальный Web UI базы знаний (extra webui)",
+)(webui_command)
 app.command(
     name="export-graph",
     help="Экспортировать граф знаний (заметки, связи, сущности) в json или obsidian",

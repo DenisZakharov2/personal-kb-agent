@@ -23,6 +23,75 @@ from kb_agent.utils.logger import setup_logger
 logger = setup_logger("kb_agent.commands.p3")
 
 
+def metrics_command(
+    json_output: bool = typer.Option(
+        False, "--json", "-j", help="Вывести результат в формате JSON"
+    ),
+) -> None:
+    """Показать метрики состояния базы (очередь, embeddings, память, LLM)."""
+    from kb_agent.core.metrics import get_metrics
+
+    config = load_config()
+    state = StateManager(config.db_file)
+    try:
+        state.init_db()
+        metrics = get_metrics(state)
+        if json_output:
+            _output_json(metrics)
+        else:
+            for key, value in metrics.items():
+                typer.echo(f"{key}: {value}")
+    finally:
+        state.close()
+
+
+def watch_local_command(
+    path: str = typer.Argument(..., help="Директория для наблюдения"),
+    interval: int = typer.Option(60, "--interval", "-i", help="Интервал сканирования, секунд"),
+    once: bool = typer.Option(False, "--once", help="Одно сканирование и выход"),
+) -> None:
+    """Наблюдать за папкой локальных файлов и импортировать изменения."""
+    from kb_agent.sources.local_files import watch_local_files_source
+    from kb_agent.sources.registry import normalize_source
+
+    config = load_config()
+    state = StateManager(config.db_file)
+    try:
+        state.init_db()
+        source_id, canonical_path, _stype = normalize_source("local_files", path)
+        typer.echo(f"Наблюдение за {canonical_path} (интервал {interval}с, Ctrl+C — стоп)")
+        watch_local_files_source(
+            state,
+            source_id,
+            canonical_path,
+            interval=interval,
+            limit=0,
+            max_iterations=1 if once else None,
+        )
+    finally:
+        state.close()
+
+
+def webui_command(
+    host: str = typer.Option("127.0.0.1", "--host", help="Адрес (по умолчанию только localhost)"),
+    port: int = typer.Option(8000, "--port", "-p", help="Порт"),
+) -> None:
+    """Запустить локальный Web UI базы знаний (extra webui)."""
+    from kb_agent.webui.app import run_webui
+
+    config = load_config()
+    state = StateManager(config.db_file)
+    try:
+        state.init_db()
+        typer.echo(f"Web UI: http://{host}:{port}")
+        run_webui(config=config, state=state, host=host, port=port)
+    except RuntimeError as exc:
+        typer.echo(f"Ошибка: {exc}")
+        raise typer.Exit(code=1) from exc
+    finally:
+        state.close()
+
+
 def cleanup_memories_command(
     json_output: bool = typer.Option(
         False, "--json", "-j", help="Вывести результат в формате JSON"

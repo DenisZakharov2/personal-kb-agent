@@ -472,6 +472,42 @@ _SCHEMA = [
         );
         """,
     ),
+    (
+        31,
+        """
+        DROP TABLE IF EXISTS pending_changes_old;
+        ALTER TABLE pending_changes RENAME TO pending_changes_old;
+        CREATE TABLE pending_changes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            change_id TEXT UNIQUE NOT NULL,
+            action TEXT NOT NULL CHECK (action IN ('add_source','remove_source','enable_source','update_profile','revert_prompt','reject_proposal','merge_notes')),
+            entity_type TEXT NOT NULL,
+            entity_id TEXT NOT NULL,
+            parameters TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending','confirmed','applied','rejected','failed','expired')),
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            confirmed_at TEXT,
+            applied_at TEXT,
+            confirmed_by TEXT,
+            result TEXT,
+            revision INTEGER DEFAULT 0,
+            expires_at TEXT,
+            reject_reason TEXT,
+            content_hash TEXT,
+            diff TEXT,
+            created_by TEXT
+        );
+        INSERT INTO pending_changes (id, change_id, action, entity_type, entity_id, parameters, status,
+                                     created_at, confirmed_at, applied_at, confirmed_by, result,
+                                     revision, expires_at, reject_reason, content_hash, diff, created_by)
+        SELECT id, change_id, action, entity_type, entity_id, parameters, status,
+               created_at, confirmed_at, applied_at, confirmed_by, result,
+               revision, expires_at, reject_reason, content_hash, diff, created_by
+        FROM pending_changes_old;
+        DROP TABLE pending_changes_old;
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = max(v for v, _ in _SCHEMA)
@@ -579,6 +615,35 @@ class StateManager:
             (source_id, external_id),
         ).fetchone()
         return dict(row) if row else None
+
+    def update_queue_item_content(
+        self,
+        source_id: str,
+        external_id: str,
+        *,
+        title: str,
+        raw_text: str,
+        raw_hash: str,
+        published_at: str | None = None,
+    ) -> bool:
+        """Обновляет содержимое существующего элемента очереди и возвращает в 'new'.
+
+        Нужно локальным файлам: изменившийся файл того же пути должен
+        переимпортироваться, а не теряться из-за UNIQUE(source_id, external_id).
+        """
+        conn = self.connect()
+        cur = conn.execute(
+            """
+            UPDATE raw_queue
+            SET title = ?, raw_text = ?, raw_hash = ?, published_at = ?,
+                state = 'new', attempts = 0, last_error = NULL,
+                next_retry_at = NULL, skipped_reason = NULL, note_id = NULL
+            WHERE source_id = ? AND external_id = ?
+            """,
+            (title, raw_text, raw_hash, published_at, source_id, external_id),
+        )
+        conn.commit()
+        return cur.rowcount > 0
 
     def set_queue_item_note_id(self, queue_id: int, note_id: str) -> None:
         """Сохраняет note_id в записи raw_queue (для идемпотентного повтора).
@@ -988,7 +1053,12 @@ class StateManager:
         conn.commit()
         return cur.rowcount > 0
 
-    def merge_notes(self, keep_note_id: str, drop_note_id: str) -> dict:
+    def merge_notes(
+        self,
+        keep_note_id: str,
+        drop_note_id: str,
+        conn: sqlite3.Connection | None = None,
+    ) -> dict:
         """Объединяет две заметки: ``drop_note_id`` архивируется, а ``keep_note_id`` остаётся.
 
         Выполняется в одной транзакции ``BEGIN IMMEDIATE`` (защита от параллельного
@@ -1002,8 +1072,10 @@ class StateManager:
         Возвращает отчёт с ключами:
         kept_note_id, dropped_note_id, links_moved, raw_content_moved, fts_entries_removed.
         """
-        conn = self.connect()
-        conn.execute("BEGIN IMMEDIATE")
+        own_transaction = conn is None
+        conn = conn or self.connect()
+        if own_transaction:
+            conn.execute("BEGIN IMMEDIATE")
         try:
             keep_row = conn.execute(
                 "SELECT * FROM notes WHERE note_id = ?", (keep_note_id,)
@@ -1012,7 +1084,8 @@ class StateManager:
                 "SELECT * FROM notes WHERE note_id = ?", (drop_note_id,)
             ).fetchone()
             if keep_row is None or drop_row is None:
-                conn.rollback()
+                if own_transaction:
+                    conn.rollback()
                 raise ValueError(f"Заметка не найдена: keep={keep_note_id}, drop={drop_note_id}")
 
             # a) notes — дубль помечается архивным, основная остаётся без изменений.
@@ -1102,9 +1175,11 @@ class StateManager:
                 conn.execute("DELETE FROM notes_fts WHERE note_id = ?", (drop_note_id,))
                 fts_entries_removed = 1
 
-            conn.commit()
+            if own_transaction:
+                conn.commit()
         except Exception:
-            conn.rollback()
+            if own_transaction:
+                conn.rollback()
             raise
 
         return {
@@ -1238,7 +1313,18 @@ class StateManager:
         words = _WORD_RE.findall(query or "")
         if not words:
             return None
-        return " OR ".join(f'"{word}"' for word in words)
+        from kb_agent.utils.stemmer import stem_word
+
+        terms: list[str] = []
+        for word in words:
+            stem = stem_word(word)
+            # Стеммированное слово ищем префиксом: "нейросет"* находит
+            # нейросети/нейросеть/нейросетей без переиндексации (FTS5 prefix).
+            if stem != word.lower() and len(stem) >= 3:
+                terms.append(f'"{stem}"*')
+            else:
+                terms.append(f'"{word}"')
+        return " OR ".join(terms)
 
     @staticmethod
     def _build_filters(

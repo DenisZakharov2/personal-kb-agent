@@ -26,7 +26,7 @@ from kb_agent.utils.logger import setup_logger
 logger = setup_logger("kb_agent.sources.registry")
 
 # Допустимые типы источников и паттерны их URL (P2-13).
-SOURCE_TYPES = ("telegram", "youtube", "rss", "local_files", "web")
+SOURCE_TYPES = ("telegram", "youtube", "rss", "local_files", "web", "email", "x")
 
 # --- Плагины источников (P3): entry points группы kb_agent.sources ---
 # Плагин — callable collect(state, source_id=..., url=..., limit=...) -> dict
@@ -95,7 +95,7 @@ def normalize_source(
     Возвращает (source_id, url, source_type). source_id генерируется из URL,
     если не передан явно. Выбрасывает ValueError при некорректном типе или URL.
     """
-    if source_type not in known_source_types():
+    if source_type not in known_source_types() and source_type != "twitter":
         raise ValueError(
             f"Неподдерживаемый тип источника: {source_type}. "
             f"Доступны: {', '.join(known_source_types())}."
@@ -121,6 +121,21 @@ def normalize_source(
         if not source_id:
             source_id = f"rss_{hashlib.sha256(url.encode()).hexdigest()[:12]}"
         return source_id, url, source_type
+    if source_type == "email":
+        # url источника email — имя папки IMAP (подключение — из KB_EMAIL_IMAP_*).
+        if not url:
+            raise ValueError("Папка IMAP не может быть пустой")
+        if not source_id:
+            source_id = f"email_{hashlib.sha256(url.encode()).hexdigest()[:12]}"
+        return source_id, url, source_type
+    if source_type in ("x", "twitter"):
+        if not re.search(r"status(?:es)?/\d+", url):
+            raise ValueError(
+                f"Неправильный URL твита: {url}. Ожидается https://x.com/<user>/status/<id>."
+            )
+        if not source_id:
+            source_id = f"x_{hashlib.sha256(url.encode()).hexdigest()[:12]}"
+        return source_id, url, "x"
     if source_type == "web":
         if not re.match(r"^https?://.+$", url):
             raise ValueError(

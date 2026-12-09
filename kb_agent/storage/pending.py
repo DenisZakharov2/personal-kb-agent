@@ -16,7 +16,7 @@ import yaml
 
 from kb_agent.config import load_config
 from kb_agent.storage.state import StateManager
-from kb_agent.storage.vault import atomic_write_text
+from kb_agent.storage.vault import VaultManager, atomic_write_text
 from kb_agent.utils.logger import setup_logger
 
 logger = setup_logger("kb_agent.storage.pending")
@@ -29,6 +29,7 @@ ALLOWED_ACTIONS = (
     "update_profile",
     "revert_prompt",
     "reject_proposal",
+    "merge_notes",
 )
 
 ALLOWED_STATUSES = ("pending", "confirmed", "applied", "rejected", "failed", "expired")
@@ -335,6 +336,16 @@ class PendingManager:
                 self._update_profile(parameters, config=self.config)
             elif action == "revert_prompt":
                 self._revert_prompt(parameters, conn=c)
+            elif action == "merge_notes":
+                keep_id = str(parameters.get("keep_note_id") or "")
+                drop_id = str(parameters.get("drop_note_id") or "")
+                if not keep_id or not drop_id or keep_id == drop_id:
+                    return self._apply_failed(
+                        change, c, own, "Некорректная пара слияния (keep/drop)"
+                    )
+                if self.state.get_note(keep_id) is None or self.state.get_note(drop_id) is None:
+                    return self._apply_failed(change, c, own, "Одна из заметок слияния не найдена")
+                self._apply_merge_notes(keep_id, drop_id, c)
             elif action == "reject_proposal":
                 proposal_id = parameters["proposal_id"]
                 if not self.state.update_proposal(proposal_id, status="rejected"):
@@ -365,6 +376,15 @@ class PendingManager:
         if own:
             c.commit()
         return True
+
+    def _apply_merge_notes(
+        self, keep_note_id: str, drop_note_id: str, conn: sqlite3.Connection
+    ) -> None:
+        """Применяет подтверждённое слияние: БД (state) + файлы vault."""
+        config = self.config or load_config()
+        self.state.merge_notes(keep_note_id, drop_note_id, conn=conn)
+        vault = VaultManager(config, self.state)
+        vault.merge_notes_files(keep_note_id, drop_note_id)
 
     def _apply_failed(
         self,

@@ -68,7 +68,8 @@ def _extract_text(fpath: Path) -> str:
     if suffix == ".docx":
         doc = DocxDocument(str(fpath))
         return "\n".join(p.text for p in doc.paragraphs if p.text.strip())
-    raise ValueError(f"Неподдерживаемое расширение: {suffix}")
+    # Пользовательские расширения (extensions в конфиге источника) читаем как текст.
+    return fpath.read_text(encoding="utf-8", errors="replace")
 
 
 def collect_local_files_source(
@@ -76,21 +77,29 @@ def collect_local_files_source(
     source_id: str,
     watch_dir: str,
     limit: int,
+    *,
+    extensions: set[str] | None = None,
 ) -> dict:
     """Собирает файлы из локальной директории и пишет в raw_queue.
 
     watch_dir — путь к директории для сканирования.
     limit — максимум новых файлов за запуск.
+    extensions — свои расширения (напр. {".md", ".rst"}); по умолчанию SUPPORTED_EXTENSIONS.
+    Изменившиеся файлы (тот же путь, другой хеш) переимпортируются обновлением
+    существующего элемента очереди.
     """
     root = Path(watch_dir).expanduser().resolve()
     if not root.is_dir():
         logger.error("Директория не найдена: %s", root)
         return {"source": "local_files", "new": 0, "skipped": 0, "error": "директория не найдена"}
 
+    supported = (
+        {("." + e.lstrip(".").lower()) for e in extensions} if extensions else SUPPORTED_EXTENSIONS
+    )
     files = sorted(
         p
         for p in root.rglob("*")
-        if p.is_file() and p.suffix.lower() in SUPPORTED_EXTENSIONS and not _is_ignored(p, root)
+        if p.is_file() and p.suffix.lower() in supported and not _is_ignored(p, root)
     )
     if limit and limit > 0:
         files = files[:limit]
@@ -114,6 +123,31 @@ def collect_local_files_source(
         title = fpath.stem
         canonical_url = f"file://{fpath}"
         raw_hash = hashlib.sha256((title + text).encode("utf-8")).hexdigest()
+
+        existing = state.get_queue_item_by_external(source_id, external_id)
+        if existing is not None:
+            if existing.get("raw_hash") == raw_hash:
+                skipped_count += 1
+                continue
+            # Файл изменился: обновляем элемент очереди и возвращаем в обработку.
+            try:
+                updated = state.update_queue_item_content(
+                    source_id,
+                    external_id,
+                    title=title,
+                    raw_text=text,
+                    raw_hash=raw_hash,
+                    published_at=None,
+                )
+            except Exception as exc:  # noqa: BLE001 (напр. коллизия raw_hash)
+                logger.warning("Не удалось обновить %s: %s", fpath, exc)
+                skipped_count += 1
+                continue
+            if updated:
+                new_count += 1
+            else:
+                skipped_count += 1
+            continue
 
         if state.is_processed(external_id):
             skipped_count += 1
@@ -154,21 +188,30 @@ def watch_local_files_source(
     watch_dir: str,
     interval: int = 60,
     limit: int = 50,
-) -> None:
-    """Режим наблюдения: повторно сканирует директорию каждые `interval` секунд.
+    *,
+    extensions: set[str] | None = None,
+    max_iterations: int | None = None,
+) -> int:
+    """Режим наблюдения: сканирует директорию каждые `interval` секунд.
 
-    Работает до прерывания (Ctrl+C). Подходит для запуска как отдельного
-    фонового процесса или через systemd/timer.
+    Работает до прерывания (Ctrl+C) или max_iterations сканов (для тестов/CLI --once).
+    Подходит для запуска как отдельного фонового процесса или через systemd/timer.
+    Возвращает число выполненных сканирований.
     """
     root = Path(watch_dir).expanduser().resolve()
     if not root.is_dir():
         logger.error("Директория не найдена: %s", root)
-        return
+        return 0
 
     logger.info("Режим наблюдения за %s (интервал %sс)", root, interval)
+    iterations = 0
     try:
         while True:
-            collect_local_files_source(state, source_id, watch_dir, limit)
+            collect_local_files_source(state, source_id, watch_dir, limit, extensions=extensions)
+            iterations += 1
+            if max_iterations is not None and iterations >= max_iterations:
+                break
             time.sleep(interval)
     except KeyboardInterrupt:
         logger.info("Наблюдение остановлено пользователем.")
+    return iterations
