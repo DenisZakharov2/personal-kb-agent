@@ -108,7 +108,9 @@ class TestStateMemoryMethods:
 
     def test_recall_with_session_id(self, state):
         """Проверяет, что recall корректно фильтрует по session_id и не падает."""
-        mid1 = state.add_memory("важный факт про LLM", tags="llm,ai", session_id="sess-1", importance=5)
+        mid1 = state.add_memory(
+            "важный факт про LLM", tags="llm,ai", session_id="sess-1", importance=5
+        )
         state.add_memory("другой факт", tags="other", session_id="sess-2", importance=3)
 
         results = state.recall_memories("факт", session_id="sess-1", limit=10)

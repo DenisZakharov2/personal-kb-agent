@@ -171,7 +171,9 @@ class TestBuildDigest:
 
 class TestBuildMoc:
     def test_creates_moc_file(self, temp_dir, config, state, monkeypatch):
-        _add_note(state, "n1", "Заметка о Python", "Изучаем Python", topic="Программирование", days_ago=0)
+        _add_note(
+            state, "n1", "Заметка о Python", "Изучаем Python", topic="Программирование", days_ago=0
+        )
         _add_note(state, "n2", "Заметка о готовке", "Рецепт борща", topic="Кулинария", days_ago=1)
 
         def fake_complete(self, messages, *, model=None, temperature=None, max_tokens=None):
