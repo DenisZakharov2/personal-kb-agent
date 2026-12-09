@@ -57,9 +57,7 @@ class TestLocalFilesCollect:
         assert second["skipped"] == 1
 
     def test_missing_dir_returns_error(self, state, temp_dir):
-        result = collect_local_files_source(
-            state, "local_test", str(temp_dir / "nope"), limit=10
-        )
+        result = collect_local_files_source(state, "local_test", str(temp_dir / "nope"), limit=10)
         assert result["new"] == 0
         assert "error" in result
 

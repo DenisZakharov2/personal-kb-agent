@@ -70,7 +70,12 @@ def collect_rss_source(
 
         canonical_url = entry.get("link", "")
         title = entry.get("title", "") or "Без названия"
-        raw_text = entry.get("summary") or entry.get("description") or entry.get("content", [{}])[0].get("value", "") or ""
+        raw_text = (
+            entry.get("summary")
+            or entry.get("description")
+            or entry.get("content", [{}])[0].get("value", "")
+            or ""
+        )
         published_at = _parse_published(entry)
 
         raw_hash = hashlib.sha256((title + raw_text + canonical_url).encode("utf-8")).hexdigest()

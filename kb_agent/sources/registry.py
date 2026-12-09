@@ -65,8 +65,7 @@ def normalize_source(
     if source_type == "rss":
         if not _RSS_URL_RE.match(url):
             raise ValueError(
-                f"Неправильный URL RSS-фида: {url}. "
-                "Ожидается http(s)://<хост>/<путь>."
+                f"Неправильный URL RSS-фида: {url}. Ожидается http(s)://<хост>/<путь>."
             )
         if not source_id:
             source_id = f"rss_{hashlib.sha256(url.encode()).hexdigest()[:12]}"
