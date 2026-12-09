@@ -128,6 +128,16 @@ kb-agent insights
 
 # Проверка на дубликаты
 kb-agent update check
+
+# Дайджест новых заметок за период (daily/weekly/all) -> vault/Digests/
+kb-agent digest --period daily
+
+# Карта контента (MOC) всех заметок -> vault/MOC.md
+kb-agent moc
+
+# Переиндексация эмбеддингов для семантического/гибридного поиска
+# (нужен extra: pip install -e ".[semantic]")
+kb-agent reindex-embeddings
 ```
 
 ### 6. Управление источниками
@@ -185,7 +195,11 @@ kb-agent mcp-serve
 - Предлагать изменения источников и профиля: `kb_add_source(...)` → подтверждение через `kb-agent confirm <change_id>`
 - Работать с долговременной памятью:
   - `kb_remember(content, tags, importance, session_id, ttl_days)` — сохранить факт
-  - `kb_recall(query, limit, session_id, min_importance, include_kb)` — вспомнить факты (гибридный поиск: память + база знаний)
+  - `kb_recall(query, limit, session_id, min_importance, include_kb)` — вспомнить факты (гибридный поиск: память + база знаний; ответ включает структурированный JSON-блок)
+- Семантический и гибридный поиск (нужен индекс `kb-agent reindex-embeddings`):
+  - `kb_semantic_search(query, limit, min_similarity)` — поиск по embeddings, структурированный ответ с `relevance_reason`
+  - `kb_hybrid_search(query, limit, min_similarity, fts_limit)` — FTS5 + семантика
+  - Приватные заметки внешнему агенту через эти инструменты не выдаются
   - `kb_forget(memory_id)` — удалить факт из памяти
 
 ---

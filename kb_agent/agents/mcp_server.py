@@ -208,6 +208,10 @@ class SearchItem(BaseModel):
         default="public",
         description="Метка чувствительности: public, internal, private, secret",
     )
+    relevance_reason: str = Field(
+        default="",
+        description="Объяснение релевантности (для семантического/гибридного поиска)",
+    )
 
 
 class SearchOutput(BaseModel):
@@ -724,6 +728,32 @@ def _error_result(code: str, message: str) -> CallToolResult:
 
 def _ok_text(text: str) -> list[TextContent]:
     return [TextContent(type="text", text=text)]
+
+
+def _search_item_from_hit(hit: dict, relevance_reason: str) -> SearchItem:
+    """Строит SearchItem из строки семантического/гибридного поиска.
+
+    Приватные заметки сюда не попадают: вызывающие обработчики ищут с
+    ``include_private=False`` (6.2), поэтому sensitivity всегда public.
+    """
+    tags_raw = hit.get("tags") or ""
+    content = hit.get("content") or ""
+    return SearchItem(
+        note_id=str(hit.get("note_id") or ""),
+        title=hit.get("title") or "Без названия",
+        snippet=str(content)[:500],
+        score=float(hit.get("similarity") or 0.0),
+        source_id=hit.get("source_id"),
+        canonical_url=hit.get("canonical_url"),
+        file_path=hit.get("file_path"),
+        topic=hit.get("topic") or "",
+        tags=[t.strip() for t in str(tags_raw).split(",") if t.strip()],
+        content_preview=str(content)[:500] if content else None,
+        untrusted_content=bool(hit.get("canonical_url")),
+        is_private=False,
+        sensitivity="public",
+        relevance_reason=relevance_reason,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1268,6 +1298,7 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
                     lines.append(f"    сессия: {m['session_id']}")
             if not memories:
                 lines.append("Воспоминаний не найдено.")
+            kb_hits = []
             if include_kb:
                 # Гибридный режим: дополнительно ищем в основной KB (публичные заметки).
                 kb_hits = state.search(query, limit=limit, include_private=False)
@@ -1276,6 +1307,37 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
                 for note in kb_hits:
                     title = note.get("title") or "(без названия)"
                     lines.append(f"- [{note.get('note_id', '')}] {title}")
+            # Структурированный блок для машинного чтения: текстовый вывод выше
+            # остаётся для обратной совместимости, JSON — точные поля фактов.
+            import json as _json
+
+            structured = {
+                "query": query,
+                "memories": [
+                    {
+                        "memory_id": m.get("memory_id"),
+                        "content": m.get("content") or "",
+                        "tags": [
+                            t.strip() for t in str(m.get("tags") or "").split(",") if t.strip()
+                        ],
+                        "importance": m.get("importance"),
+                        "session_id": m.get("session_id"),
+                    }
+                    for m in memories
+                ],
+                "kb_notes": [
+                    {
+                        "note_id": note.get("note_id", ""),
+                        "title": note.get("title") or "",
+                        "topic": note.get("topic") or "",
+                    }
+                    for note in kb_hits
+                ],
+            }
+            lines.append("")
+            lines.append("```json")
+            lines.append(_json.dumps(structured, ensure_ascii=False, indent=2))
+            lines.append("```")
             return _ok_text("\n".join(lines))
 
         elif name == "kb_forget":
@@ -1324,17 +1386,20 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
                     "sentence-transformers не установлен. Установите: pip install sentence-transformers",
                 )
             try:
+                # include_private=False: приватные заметки не выдаются внешнему агенту (6.2)
                 semantic_results = semantic_engine.semantic_search(
                     state,
                     query,
                     limit=limit,
                     min_similarity=min_similarity,
+                    include_private=False,
                 )
                 lines = [
                     f"## Семантический поиск: {query}",
                     f"Найдено: {len(semantic_results)}",
                     "",
                 ]
+                semantic_items: list[SearchItem] = []
                 for hit in semantic_results:
                     title = hit.get("title") or "(без названия)"
                     sim = hit.get("similarity")
@@ -1343,9 +1408,24 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
                     if hit.get("content"):
                         preview = hit["content"][:200].replace("\n", " ")
                         lines.append(f"  {preview}{'…' if len(hit['content']) > 200 else ''}")
+                    reason = (
+                        f"семантический поиск: cosine similarity={sim:.4f}"
+                        if sim is not None
+                        else "семантический поиск"
+                    )
+                    semantic_items.append(_search_item_from_hit(hit, reason))
                 if not semantic_results:
                     lines.append("Заметок не найдено.")
-                return _ok_text("\n".join(lines))
+                return (
+                    [TextContent(type="text", text="\n".join(lines))],
+                    SearchOutput(
+                        items=semantic_items,
+                        next_cursor=None,
+                        total=len(semantic_items),
+                        returned=len(semantic_items),
+                        has_more=False,
+                    ).model_dump(),
+                )
             except Exception as exc:
                 logger.exception("Ошибка семантического поиска")
                 return _error_result("internal_error", f"Ошибка семантического поиска: {exc}")
@@ -1367,14 +1447,17 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
                     "sentence-transformers не установлен. Установите: pip install sentence-transformers",
                 )
             try:
+                # include_private=False: приватные заметки не выдаются внешнему агенту (6.2)
                 hybrid_results = hybrid_engine.hybrid_search(
                     state,
                     query,
                     limit=limit,
                     min_similarity=min_similarity,
                     fts_limit=fts_limit,
+                    include_private=False,
                 )
                 lines = [f"## Гибридный поиск: {query}", f"Найдено: {len(hybrid_results)}", ""]
+                hybrid_items: list[SearchItem] = []
                 for hit in hybrid_results:
                     title = hit.get("title") or "(без названия)"
                     stype = hit.get("search_type", "?")
@@ -1384,9 +1467,22 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
                     if hit.get("content"):
                         preview = hit["content"][:200].replace("\n", " ")
                         lines.append(f"  {preview}{'…' if len(hit['content']) > 200 else ''}")
+                    reason = f"гибридный поиск: search_type={stype}"
+                    if sim is not None:
+                        reason += f", cosine similarity={sim:.4f}"
+                    hybrid_items.append(_search_item_from_hit(hit, reason))
                 if not hybrid_results:
                     lines.append("Заметок не найдено.")
-                return _ok_text("\n".join(lines))
+                return (
+                    [TextContent(type="text", text="\n".join(lines))],
+                    SearchOutput(
+                        items=hybrid_items,
+                        next_cursor=None,
+                        total=len(hybrid_items),
+                        returned=len(hybrid_items),
+                        has_more=False,
+                    ).model_dump(),
+                )
             except Exception as exc:
                 logger.exception("Ошибка гибридного поиска")
                 return _error_result("internal_error", f"Ошибка гибридного поиска: {exc}")

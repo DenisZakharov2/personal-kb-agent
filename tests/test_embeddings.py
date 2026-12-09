@@ -41,15 +41,16 @@ def _add_note_with_embedding(
     model: str = "test-model",
     topic: str = "Общее",
     tags: str = "",
+    is_private: int = 0,
 ) -> None:
     """Добавляет заметку с эмбеддингом в БД."""
     conn = state.connect()
     conn.execute(
         """
-        INSERT INTO notes (note_id, title, topic, tags, created_at, updated_at)
-        VALUES (?, ?, ?, ?, datetime('now'), datetime('now'))
+        INSERT INTO notes (note_id, title, topic, tags, is_private, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, datetime('now'), datetime('now'))
         """,
-        (note_id, title, topic, tags),
+        (note_id, title, topic, tags, is_private),
     )
     conn.execute(
         """
@@ -257,6 +258,40 @@ class TestEmbeddingEngineSemanticSearch:
         assert len(results) == 1
         assert results[0]["note_id"] == "n1"
 
+    def test_semantic_search_excludes_private_when_requested(self, state, monkeypatch):
+        """include_private=False не выдаёт приватные заметки (6.2, fixes-plan)."""
+        engine = EmbeddingEngine()
+        monkeypatch.setattr(engine, "_load", lambda: True)
+        monkeypatch.setattr(
+            engine,
+            "embed",
+            lambda text: MagicMock(embedding=[1.0, 0.0, 0.0], model="test-model", dimension=3),
+        )
+        _add_note_with_embedding(state, "pub", "Публичная Python", "Python код", [1.0, 0.0, 0.0])
+        _add_note_with_embedding(
+            state, "priv", "Приватная Python", "Python секрет", [1.0, 0.0, 0.0], is_private=1
+        )
+
+        results = engine.semantic_search(state, "Python", limit=10, include_private=False)
+        assert [r["note_id"] for r in results] == ["pub"]
+
+    def test_hybrid_search_excludes_private_when_requested(self, state, monkeypatch):
+        """Гибридный поиск с include_private=False исключает приватные из обеих частей."""
+        engine = EmbeddingEngine()
+        monkeypatch.setattr(engine, "_load", lambda: True)
+        monkeypatch.setattr(
+            engine,
+            "embed",
+            lambda text: MagicMock(embedding=[1.0, 0.0, 0.0], model="test-model", dimension=3),
+        )
+        _add_note_with_embedding(state, "pub", "Публичная Python", "Python код", [1.0, 0.0, 0.0])
+        _add_note_with_embedding(
+            state, "priv", "Приватная Python", "Python секрет", [1.0, 0.0, 0.0], is_private=1
+        )
+
+        results = engine.hybrid_search(state, "Python", limit=10, include_private=False)
+        assert "priv" not in {r["note_id"] for r in results}
+
 
 class TestEmbeddingEngineHybridSearch:
     def test_engine_hybrid_search_mocks_model(self, state, temp_dir, monkeypatch):
@@ -284,3 +319,52 @@ class TestEmbeddingEngineHybridSearch:
         assert len(results) >= 1
         ids = {r["note_id"] for r in results}
         assert "n1" in ids
+
+
+class TestMcpSemanticStructuredOutput:
+    """Структурированный ответ kb_semantic_search + приватность (fixes-plan 01/04)."""
+
+    def test_semantic_search_returns_structured_and_excludes_private(
+        self, config, state, monkeypatch
+    ):
+        import asyncio
+
+        import kb_agent.agents.mcp_server as mcp_server_mod
+        from kb_agent.agents.mcp_server import handle_call_tool
+
+        seen: dict = {}
+
+        class _FakeEngine:
+            def is_available(self) -> bool:
+                return True
+
+            def semantic_search(self, _state, _query, **kwargs):
+                seen.update(kwargs)
+                return [
+                    {
+                        "note_id": "n1",
+                        "title": "Заметка о Python",
+                        "tags": "python",
+                        "topic": "Код",
+                        "content": "Изучаем Python",
+                        "similarity": 0.87,
+                        "source_id": None,
+                        "canonical_url": None,
+                        "file_path": None,
+                        "model": "test-model",
+                    }
+                ]
+
+        monkeypatch.setattr(mcp_server_mod, "EmbeddingEngine", _FakeEngine)
+        monkeypatch.setattr(mcp_server_mod, "load_config", lambda: config)
+
+        result = asyncio.run(handle_call_tool("kb_semantic_search", {"query": "Python"}))
+
+        assert seen["include_private"] is False
+        assert isinstance(result, tuple), "ожидается структурированный ответ (text, structured)"
+        structured = result[1]
+        assert structured["total"] == 1
+        item = structured["items"][0]
+        assert item["note_id"] == "n1"
+        assert item["is_private"] is False
+        assert "similarity=0.8700" in item["relevance_reason"]
