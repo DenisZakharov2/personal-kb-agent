@@ -63,10 +63,10 @@ dev = [
     "setuptools_scm>=8.0,<9",
 ]
 semantic = [
-    "sentence-transformers>=2.2,<4",
+    "sentence-transformers>=2.2,<7",
 ]
 rerank = [
-    "sentence-transformers>=2.2,<4",
+    "sentence-transformers>=2.2,<7",
 ]
 webui = [
     "fastapi>=0.110,<1",
