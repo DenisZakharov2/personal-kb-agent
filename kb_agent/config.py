@@ -125,7 +125,8 @@ def _read_env_file(path: Path) -> dict[str, str]:
             elif ch == "#" and not in_single and not in_double:
                 value = value[:i].rstrip()
                 break
-        value = value.strip('"').strip("'")
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+            value = value[1:-1]
         if key:
             env_vars[key] = value
     return env_vars
@@ -188,6 +189,7 @@ class AppConfig(BaseModel):
     )
     embedding_api_key: str = Field(
         default="",
+        repr=False,
         description="API-ключ embeddings endpoint (пусто — openai_api_key)",
     )
     reranker_enabled: bool = Field(
@@ -220,7 +222,7 @@ class AppConfig(BaseModel):
         default="openai",
         description="Провайдер: openai, kimi, anthropic, ollama, openrouter, custom",
     )
-    openai_api_key: str | None = Field(default=None, description="API-ключ LLM-провайдера")
+    openai_api_key: str | None = Field(default=None, repr=False, description="API-ключ LLM-провайдера")
     openai_base_url: str = Field(
         default="https://api.openai.com/v1", description="Базовый URL API провайдера"
     )
@@ -259,6 +261,7 @@ class AppConfig(BaseModel):
     )
     telegram_bot_token: str = Field(
         default="",
+        repr=False,
         description="Токен Telegram-бота для отправки дайджеста (--output telegram)",
     )
     telegram_chat_id: str = Field(
@@ -271,13 +274,14 @@ class AppConfig(BaseModel):
     )
     telegram_api_hash: str = Field(
         default="",
+        repr=False,
         description="API hash Telethon (fallback сбора Telegram)",
     )
     email_imap_host: str = Field(
         default="", description="Хост IMAP для источника email (напр. imap.gmail.com)"
     )
     email_imap_user: str = Field(default="", description="Пользователь IMAP")
-    email_imap_password: str = Field(default="", description="Пароль IMAP (лучше app-password)")
+    email_imap_password: str = Field(default="", repr=False, description="Пароль IMAP (лучше app-password)")
     youtube_channels: str = Field(
         default="",
         description="Каналы YouTube через запятую (используются при создании sources.yaml)",
@@ -467,16 +471,29 @@ def load_config(env_file: str | None = None) -> AppConfig:
     return config
 
 
+def _safe_prompt_filename(prompt_name: str) -> str | None:
+    """Отклоняет path traversal и разделители каталогов в имени промпта."""
+    if not prompt_name or "/" in prompt_name or "\\" in prompt_name:
+        return None
+    if Path(prompt_name).name != prompt_name or prompt_name in (".", ".."):
+        return None
+    return prompt_name
+
+
 def get_prompt_path(prompt_name: str) -> Path | None:
     """Возвращает путь к промпту в config/prompts (режим разработки).
 
     Для упакованных ресурсов (wheel) используйте get_prompt_text,
     который читает через importlib.resources.
     """
+    safe_name = _safe_prompt_filename(prompt_name)
+    if safe_name is None:
+        return None
     # Fallback для разработки из исходников
     if PROJECT_ROOT is not None:
-        fallback = PROJECT_ROOT / "config" / "prompts" / prompt_name
-        if fallback.exists():
+        base_dir = (PROJECT_ROOT / "config" / "prompts").resolve()
+        fallback = (base_dir / safe_name).resolve()
+        if fallback.is_relative_to(base_dir) and fallback.exists():
             return fallback
     return None
 
@@ -489,10 +506,14 @@ def get_prompt_text(prompt_name: str, config: AppConfig | None = None) -> str | 
     2. Упакованный ресурс kb_agent.resources (работает в установленном wheel)
     3. Файл в config/prompts (режим разработки из исходников)
     """
+    safe_name = _safe_prompt_filename(prompt_name)
+    if safe_name is None:
+        return None
     # 1. Пользовательский файл из config.prompts_dir
     if config is not None and config.prompts_dir is not None:
-        user_path = config.prompts_dir / prompt_name
-        if user_path.exists():
+        base_dir = config.prompts_dir.resolve()
+        user_path = (base_dir / safe_name).resolve()
+        if user_path.is_relative_to(base_dir) and user_path.exists():
             try:
                 return user_path.read_text(encoding="utf-8")
             except OSError:

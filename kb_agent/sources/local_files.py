@@ -96,19 +96,33 @@ def collect_local_files_source(
     supported = (
         {("." + e.lstrip(".").lower()) for e in extensions} if extensions else SUPPORTED_EXTENSIONS
     )
-    files = sorted(
-        p
-        for p in root.rglob("*")
-        if p.is_file() and p.suffix.lower() in supported and not _is_ignored(p, root)
-    )
-    if limit and limit > 0:
-        files = files[:limit]
+    max_file_bytes = 20 * 1024 * 1024  # 20 MB лимит защиты от OOM / zip-bomb
+    files: list[Path] = []
+    for candidate in sorted(root.rglob("*")):
+        if candidate.is_symlink():
+            logger.warning("Пропущен симлинк (защита от выхода за пределы watch_dir): %s", candidate)
+            continue
+        try:
+            resolved = candidate.resolve(strict=True)
+        except OSError:
+            continue
+        if not resolved.is_relative_to(root):
+            logger.warning("Пропущен файл вне watch_dir: %s", candidate)
+            continue
+        if resolved.is_file() and resolved.suffix.lower() in supported and not _is_ignored(resolved, root):
+            files.append(resolved)
 
     new_count = 0
     skipped_count = 0
 
     for fpath in files:
+        if limit and limit > 0 and new_count >= limit:
+            break
         try:
+            if fpath.stat().st_size > max_file_bytes:
+                logger.warning("Пропущен слишком большой файл (>%d МБ): %s", max_file_bytes // (1024 * 1024), fpath)
+                skipped_count += 1
+                continue
             text = _extract_text(fpath)
         except OSError as exc:
             logger.warning("Не удалось прочитать %s: %s", fpath, exc)

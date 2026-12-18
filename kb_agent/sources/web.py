@@ -16,6 +16,7 @@ from bs4 import BeautifulSoup, Tag
 
 from kb_agent.storage.state import StateManager
 from kb_agent.utils.logger import setup_logger
+from kb_agent.utils.net_security import UnsafeURLError, safe_fetch_bytes
 
 logger = setup_logger("kb_agent.sources.web")
 
@@ -86,17 +87,14 @@ def collect_web_source(
     """
     _ = limit
     try:
-        with httpx.Client(
-            transport=transport,
+        raw_bytes, final_url, encoding = safe_fetch_bytes(
+            url,
             timeout=30.0,
-            follow_redirects=True,
             headers={"User-Agent": _USER_AGENT},
-        ) as client:
-            response = client.get(url)
-            response.raise_for_status()
-            html = response.text
-            final_url = str(response.url)
-    except httpx.HTTPError as exc:
+            transport=transport,
+        )
+        html = raw_bytes.decode(encoding or "utf-8", errors="replace")
+    except (httpx.HTTPError, UnsafeURLError) as exc:
         logger.error("Ошибка загрузки web-страницы %s: %s", url, exc)
         return {"source": "web", "new": 0, "skipped": 0, "error": str(exc)}
 
@@ -115,11 +113,10 @@ def collect_web_source(
     published_iso: str | None = None
     if published_at:
         try:
-            published_iso = (
-                datetime.fromisoformat(str(published_at).replace("Z", "+00:00"))
-                .astimezone(timezone.utc)
-                .isoformat()
-            )
+            parsed_dt = datetime.fromisoformat(str(published_at).replace("Z", "+00:00"))
+            if parsed_dt.tzinfo is None:
+                parsed_dt = parsed_dt.replace(tzinfo=timezone.utc)
+            published_iso = parsed_dt.astimezone(timezone.utc).isoformat()
         except ValueError:
             published_iso = str(published_at)
     author_suffix = f"\n\nАвтор: {page['author']}" if page.get("author") else ""
