@@ -81,7 +81,7 @@ def import_path(
             external_id = str(fm.get("external_id", ""))
             canonical_url = str(fm.get("url", ""))
             received_at = str(fm.get("received_at") or datetime.now(timezone.utc).isoformat())
-            note_id = str(fm.get("note_id") or f"import_{_content_hash(str(f))[:16]}")
+            note_id = str(fm.get("note_id") or f"import_{_content_hash(str(f.resolve()))[:16]}")
 
             full_content = body.strip()
             hash_now = _content_hash(content)

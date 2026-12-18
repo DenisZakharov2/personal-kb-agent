@@ -35,7 +35,6 @@ ALLOWED_CONFIG_PATHS = {
     "config/prompts/agent_prompt.md",
     "data/sources.yaml",
     "data/user_profile.yaml",
-    "data/kb_agent.log",
 }
 
 
@@ -297,19 +296,21 @@ class SelfImprovementEngine:
             return False
 
         # 6.3: проверка allowlist пути
-        target = Path(proposal.target_name)
-        target_str = str(target)
-        # Нормализуем путь: приводим к относительному от PROJECT_ROOT если возможно
         from kb_agent.config import PROJECT_ROOT
 
         project_root = (PROJECT_ROOT or Path.cwd()).resolve()
+        raw_target = Path(proposal.target_name)
+        candidate = raw_target if raw_target.is_absolute() else (project_root / raw_target)
+        if candidate.is_symlink():
+            logger.error("Запись через симлинк запрещена: %s", candidate)
+            return False
+        target = candidate.resolve()
         try:
-            rel_target = target.resolve().relative_to(project_root)
-            rel_target_str = str(rel_target)
+            rel_target_str = target.relative_to(project_root).as_posix()
         except ValueError:
-            rel_target_str = target_str
+            rel_target_str = ""
 
-        allowed = target_str in ALLOWED_CONFIG_PATHS or rel_target_str in ALLOWED_CONFIG_PATHS
+        allowed = rel_target_str in ALLOWED_CONFIG_PATHS
         if not allowed:
             logger.error(
                 "Путь конфига не в allowlist: %s (разрешены: %s)",

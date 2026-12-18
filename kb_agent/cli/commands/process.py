@@ -223,18 +223,18 @@ def process_reindex(
             indexed += 1
 
         # Удаляем FTS-записи и записи в notes, для которых больше нет файла в vault
-        # (прюекция rebuildable, метаданные синхронизируются с vault).
+        # (проекция rebuildable, метаданные синхронизируются с vault).
         conn = state.connect()
         if seen_note_ids:
-            placeholders = ",".join("?" * len(seen_note_ids))
-            conn.execute(
-                f"DELETE FROM notes_fts WHERE note_id NOT IN ({placeholders})",
-                tuple(seen_note_ids),
+            conn.execute("CREATE TEMP TABLE IF NOT EXISTS _seen_notes (note_id TEXT PRIMARY KEY)")
+            conn.execute("DELETE FROM _seen_notes")
+            conn.executemany(
+                "INSERT OR IGNORE INTO _seen_notes (note_id) VALUES (?)",
+                [(nid,) for nid in seen_note_ids],
             )
-            conn.execute(
-                f"DELETE FROM notes WHERE note_id NOT IN ({placeholders})",
-                tuple(seen_note_ids),
-            )
+            conn.execute("DELETE FROM notes_fts WHERE note_id NOT IN (SELECT note_id FROM _seen_notes)")
+            conn.execute("DELETE FROM notes WHERE note_id NOT IN (SELECT note_id FROM _seen_notes)")
+            conn.execute("DROP TABLE IF EXISTS _seen_notes")
         else:
             conn.execute("DELETE FROM notes_fts")
             conn.execute("DELETE FROM notes")
@@ -476,6 +476,9 @@ def process_retry(
             """
             UPDATE raw_queue
             SET state = 'new',
+                attempts = 0,
+                last_error = NULL,
+                skipped_reason = NULL,
                 next_retry_at = NULL,
                 lease_expires_at = NULL,
                 processing_started_at = NULL
@@ -494,12 +497,16 @@ def process_retry(
         }
         if json_output:
             _output_json(result)
+            if not retried:
+                raise typer.Exit(code=1)
         else:
             if retried:
                 typer.echo(f"✓ Элемент очереди {queue_id} отправлен на повторную обработку.")
             else:
                 typer.echo(f"Элемент очереди {queue_id} не найден.")
                 raise typer.Exit(code=1)
+    except typer.Exit:
+        raise
     except Exception as exc:
         logger.exception("Ошибка retry")
         state.close()
@@ -543,6 +550,11 @@ def process_skipped(
         conn = state_mgr.connect()
         allowed = ("new", "processing", "processed", "skipped", "failed")
         if state not in allowed:
+            msg = f"Недопустимое состояние '{state}'. Разрешены: {', '.join(allowed)}"
+            if json_output:
+                _output_json({"error": msg, "items": []})
+            else:
+                typer.echo(f"✗ {msg}", err=True)
             raise typer.Exit(code=1)
         rows = conn.execute(
             """
@@ -557,6 +569,8 @@ def process_skipped(
         ).fetchall()
         items = [dict(row) for row in rows]
         state_mgr.close()
+    except typer.Exit:
+        raise
     except Exception as exc:
         logger.exception("Ошибка skipped")
         try:
@@ -790,9 +804,10 @@ def process_backup(
     state = StateManager(config.db_file)
     vault = VaultManager(config)
     try:
-        state.init_db()
-        state.close()  # БД не должна быть открыта при архивации
+        import sqlite3
+        import tempfile
 
+        state.init_db()
         zip_path = (
             Path(output)
             if output
@@ -803,12 +818,23 @@ def process_backup(
         )
         zip_path.parent.mkdir(parents=True, exist_ok=True)
 
-        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            snap_db = Path(tmpdir) / "state.db"
             if config.db_file.exists():
-                archive.write(config.db_file, arcname="state.db")
-            for path in sorted(vault.list_notes()):
-                arcname = str(Path("vault") / path.relative_to(vault.vault_path))
-                archive.write(path, arcname=arcname)
+                src_conn = state.connect()
+                dst_conn = sqlite3.connect(snap_db)
+                try:
+                    src_conn.backup(dst_conn)
+                finally:
+                    dst_conn.close()
+            state.close()
+
+            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
+                if snap_db.exists():
+                    archive.write(snap_db, arcname="state.db")
+                for path in sorted(vault.list_notes()):
+                    arcname = str(Path("vault") / path.relative_to(vault.vault_path))
+                    archive.write(path, arcname=arcname)
 
         result = {"archive": str(zip_path)}
         if json_output:

@@ -184,16 +184,18 @@ class EmbeddingEngine:
             text=text, embedding=vector, model=self.model_name, dimension=len(vector)
         )
 
-    def embed(self, text: str) -> EmbeddingResult | None:
+    def embed(self, text: str, *, is_query: bool = False) -> EmbeddingResult | None:
         """Возвращает эмбеддинг текста или None при ошибке."""
         if not self._load():
             return None
+        text_to_embed = text
+        if "e5" in self.model_name.lower():
+            prefix = "query: " if is_query else "passage: "
+            if not text.startswith(("query: ", "passage: ")):
+                text_to_embed = f"{prefix}{text}"
         if self.is_remote:
-            return self._embed_remote(text)
+            return self._embed_remote(text_to_embed)
         try:
-            # e5 модели требуют префикс "query: " для поисковых запросов
-            # и "passage: " для документов. Здесь используется общий префикс.
-            text_to_embed = text
             embedding = self._model.encode([text_to_embed], normalize_embeddings=True)
             vec = embedding[0].tolist()
             return EmbeddingResult(
