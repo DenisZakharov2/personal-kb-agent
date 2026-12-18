@@ -34,9 +34,16 @@ def read_baseline() -> int:
     """Читает зафиксированное число ошибок из файла baseline."""
     if not BASELINE_FILE.exists():
         return 0
-    text = BASELINE_FILE.read_text(encoding="utf-8").strip()
-    match = re.search(r"\d+", text)
-    return int(match.group()) if match else 0
+    lines = [
+        line.strip()
+        for line in BASELINE_FILE.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    for line in lines:
+        match = re.search(r"\d+", line)
+        if match:
+            return int(match.group())
+    return 0
 
 
 def write_baseline(count: int) -> None:

@@ -24,11 +24,11 @@ runs_json="$(gh api "repos/${REPO}/actions/workflows/${WORKFLOW}/runs?per_page=3
 # Перебираем завершённые запуски (кроме текущего) и ищем первый с артефактом.
 run_ids="$(printf '%s' "${runs_json}" \
     | jq -r --arg current "${CURRENT_RUN}" \
-        '.workflow_runs[] | select(.status == "completed" and (.id | tostring) != $current) | .id')"
+        '.workflow_runs[] | select(.status == "completed" and .conclusion == "success" and (.id | tostring) != $current) | .id')"
 
 for run_id in ${run_ids}; do
     has_artifact="$(gh api "repos/${REPO}/actions/runs/${run_id}/artifacts" \
-        --jq 'any(.artifacts[]?; .name == "kb-state")' 2>/dev/null || echo false)"
+        --jq 'any(.artifacts[]?; .name == "kb-state" and .expired == false)' 2>/dev/null || echo false)"
     if [ "${has_artifact}" = "true" ]; then
         echo "${run_id}"
         exit 0

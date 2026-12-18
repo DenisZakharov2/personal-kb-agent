@@ -1,6 +1,6 @@
 # System prompt for answering questions
 
-This prompt is used for LLM search answers (`kb-agent ask`, `kb_search` via MCP).
+This prompt is used for LLM search answers (`kb-agent ask`, `kb_ask_with_sources` via MCP).
 It is not used for summarizing raw texts.
 
 ## Role

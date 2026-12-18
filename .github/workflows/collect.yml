@@ -158,6 +158,9 @@ jobs:
             echo "::warning::Секрет KB_STATE_ENCRYPTION_KEY не задан — состояние НЕ сохраняется (данные не публикуются)."
             exit 0
           fi
+          if [ -f "${KB_DATA_DIR}/state.db" ]; then
+            python -c "import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute('PRAGMA wal_checkpoint(TRUNCATE)'); c.close()" "${KB_DATA_DIR}/state.db"
+          fi
           cd "${RUNNER_TEMP}"
           tar -czf kb-state.tar.gz kb-data kb-vault
           openssl enc -aes-256-cbc -pbkdf2 -salt \
