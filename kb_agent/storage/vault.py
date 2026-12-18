@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -37,9 +39,17 @@ def atomic_write_text(path: Path, text: str, backup: bool = True) -> None:
     if backup and path.exists():
         backup_path = path.with_name(path.name + ".bak")
         backup_path.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
-    tmp_path = path.with_name(path.name + ".tmp")
-    tmp_path.write_text(text, encoding="utf-8")
-    os.replace(tmp_path, path)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 class VaultManager:
@@ -51,11 +61,12 @@ class VaultManager:
         self.vault_path = Path(config.vault_dir)
         self.vault_path.mkdir(parents=True, exist_ok=True)
 
-    def _topic_folder(self, topic: str) -> Path:
+    def _topic_folder(self, topic: str, *, create: bool = True) -> Path:
         """Папка по тематике (из профиля или 'Общее')."""
         folder_name = slugify(topic)
         folder = self.vault_path / folder_name
-        folder.mkdir(parents=True, exist_ok=True)
+        if create:
+            folder.mkdir(parents=True, exist_ok=True)
         return folder
 
     def _find_note_file_by_state(self, note_id: str) -> Path | None:
@@ -122,8 +133,11 @@ class VaultManager:
         templates_dir = getattr(self.config, "templates_dir", None)
         if templates_dir is None:
             return default_body
-        template_path = Path(templates_dir) / f"{source_type}.md"
-        if not template_path.exists():
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", str(source_type or "")):
+            return default_body
+        base_tpl_dir = Path(templates_dir).resolve()
+        template_path = (base_tpl_dir / f"{source_type}.md").resolve()
+        if not template_path.is_relative_to(base_tpl_dir) or not template_path.exists():
             return default_body
         try:
             template = template_path.read_text(encoding="utf-8")
@@ -183,9 +197,13 @@ class VaultManager:
         ``previous_note_id`` зарезервирован для будущего версионирования
         заметок (актуализация при изменении источника).
         """
-        # Быстрый поиск через StateManager (O(1) по file_path в БД) с fallback
-        # на полное сканирование vault (O(n)) для совместимости при отсутствии state.
-        existing = self._find_note_file_by_state(note_id) or self.find_note_file(note_id)
+        # Быстрый поиск через StateManager (O(1)); избегаем O(N) скана vault для новых заметок.
+        if self.state is not None:
+            existing = self._find_note_file_by_state(note_id)
+            if existing is None and self.state.get_note(note_id) is not None:
+                existing = self.find_note_file(note_id)
+        else:
+            existing = self.find_note_file(note_id)
         if existing is not None:
             file_path = existing
             # Тема берём из существующего файла, если не передана явно через topic
@@ -196,10 +214,12 @@ class VaultManager:
                 folder.mkdir(parents=True, exist_ok=True)
             else:
                 folder = self._topic_folder(topic)
-            file_name = f"{received_at[:10]}_{slugify(title)}.md"
+            raw_date = str(received_at or "")[:10]
+            safe_date = raw_date if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw_date) else slugify(raw_date)
+            file_name = f"{safe_date}_{slugify(title)}.md"
             file_path = folder / file_name
             if file_path.exists():
-                file_name = f"{received_at[:10]}_{slugify(title)}_{note_id[:8]}.md"
+                file_name = f"{safe_date}_{slugify(title)}_{slugify(note_id[:8])}.md"
                 file_path = folder / file_name
 
         frontmatter: dict[str, object] = {
@@ -275,6 +295,13 @@ class VaultManager:
         os.replace(path, target)
         # Помечаем в frontmatter, чтобы заметка не потеряла статус архивной
         self._rewrite_frontmatter(target, archived=True)
+        if self.state is not None:
+            try:
+                conn = self.state.connect()
+                conn.execute("UPDATE notes SET file_path = ? WHERE note_id = ?", (str(target), note_id))
+                conn.commit()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Не удалось обновить file_path в БД после archive_note: %s", exc)
         logger.info("Заметка archived: %s -> %s", path, target)
         return target
 
@@ -312,13 +339,21 @@ class VaultManager:
 
         return report
 
+    @staticmethod
+    def _split_frontmatter(text: str) -> tuple[str, str] | None:
+        """Безопасно разделяет YAML frontmatter и тело заметки (поддерживает LF и CRLF)."""
+        match = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", text, re.DOTALL)
+        if not match:
+            return None
+        return match.group(1), text[match.end() :]
+
     def _add_merged_from(self, path: Path, merged_note_id: str) -> None:
         """Добавляет ``note_id`` дубля в поле ``merged_from`` frontmatter файла."""
         text = path.read_text(encoding="utf-8")
-        if not text.startswith("---\n"):
+        parts = self._split_frontmatter(text)
+        if parts is None:
             return
-        _, _, rest = text.partition("---\n")
-        frontmatter_text, _, body = rest.partition("---\n")
+        frontmatter_text, body = parts
         try:
             loaded = yaml.safe_load(frontmatter_text) or {}
         except yaml.YAMLError:
@@ -355,6 +390,13 @@ class VaultManager:
                 target = folder / f"{path.stem}_{uuid.uuid4().hex[:8]}{path.suffix}"
             os.replace(path, target)
             self._rewrite_frontmatter(target, archived=False)
+            if self.state is not None:
+                try:
+                    conn = self.state.connect()
+                    conn.execute("UPDATE notes SET file_path = ? WHERE note_id = ?", (str(target), note_id))
+                    conn.commit()
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Не удалось обновить file_path в БД после restore_note: %s", exc)
             logger.info("Заметка restored: %s -> %s", path, target)
             return target
         return path
@@ -363,10 +405,10 @@ class VaultManager:
     def _rewrite_frontmatter(path: Path, archived: bool) -> None:
         """Перезаписывает только поле ``archived`` во frontmatter существующего файла."""
         text = path.read_text(encoding="utf-8")
-        if not text.startswith("---\n"):
+        parts = VaultManager._split_frontmatter(text)
+        if parts is None:
             return
-        _, _, rest = text.partition("---\n")
-        frontmatter_text, _, body = rest.partition("---\n")
+        frontmatter_text, body = parts
         try:
             loaded = yaml.safe_load(frontmatter_text) or {}
         except yaml.YAMLError:
@@ -382,7 +424,9 @@ class VaultManager:
     def list_notes(self, topic: str | None = None) -> list[Path]:
         """Возвращает список всех .md заметок, опционально по теме."""
         if topic:
-            folder = self._topic_folder(topic)
+            folder = self._topic_folder(topic, create=False)
+            if not folder.is_dir():
+                return []
             return sorted(folder.glob("*.md"))
         return sorted(self.vault_path.rglob("*.md"))
 
@@ -403,9 +447,9 @@ class VaultManager:
         data: dict = {}
         body = text
 
-        if text.startswith("---\n"):
-            _, _, rest = text.partition("---\n")
-            frontmatter_text, _, body = rest.partition("---\n")
+        parts = self._split_frontmatter(text)
+        if parts is not None:
+            frontmatter_text, body = parts
             try:
                 loaded = yaml.safe_load(frontmatter_text)
                 if isinstance(loaded, dict):

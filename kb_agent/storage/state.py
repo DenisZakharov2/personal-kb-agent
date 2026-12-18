@@ -515,6 +515,25 @@ _SCHEMA = [
         ALTER TABLE agent_sessions ADD COLUMN summarized_count INTEGER NOT NULL DEFAULT 0;
         """,
     ),
+    (
+        33,
+        """
+        CREATE INDEX IF NOT EXISTS idx_raw_queue_state_retry
+            ON raw_queue(state, next_retry_at, lease_expires_at);
+        CREATE INDEX IF NOT EXISTS idx_notes_source_external
+            ON notes(source_id, external_id);
+        CREATE INDEX IF NOT EXISTS idx_notes_topic_flags
+            ON notes(topic, is_archived, is_private);
+        CREATE INDEX IF NOT EXISTS idx_note_links_target
+            ON note_links(target_note_id);
+        CREATE INDEX IF NOT EXISTS idx_feedback_note
+            ON feedback(note_id);
+        CREATE INDEX IF NOT EXISTS idx_pending_changes_status_expires
+            ON pending_changes(status, expires_at);
+        CREATE INDEX IF NOT EXISTS idx_prompt_history_name_active
+            ON prompt_history(prompt_name, is_active);
+        """,
+    ),
 ]
 
 SCHEMA_VERSION = max(v for v, _ in _SCHEMA)
@@ -821,7 +840,12 @@ class StateManager:
                 (now, lease_expires, queue_id),
             )
             conn.commit()
-            return dict(row)
+            claimed = dict(row)
+            claimed["state"] = "processing"
+            claimed["attempts"] = int(claimed.get("attempts") or 0) + 1
+            claimed["processing_started_at"] = now
+            claimed["lease_expires_at"] = lease_expires
+            return claimed
         except Exception:
             conn.rollback()
             raise
@@ -1301,13 +1325,12 @@ class StateManager:
                 conn.commit()
                 return indexed
             else:
-                # Fallback: пытаемся восстановить из существующего notes_fts (для тестов)
-                # Но notes таблица не содержит content, поэтому это не сработает если FTS пуст
                 cur = conn.execute(
                     """
                     INSERT INTO notes_fts (note_id, title, tags, topic, content)
-                    SELECT note_id, title, tags, topic, content
-                    FROM notes_fts
+                    SELECT note_id, title, COALESCE(tags, ''), COALESCE(topic, ''), COALESCE(content, '')
+                    FROM notes
+                    WHERE COALESCE(is_archived, 0) = 0
                     """
                 )
                 conn.commit()
@@ -1619,17 +1642,25 @@ class StateManager:
             "confidence": confidence,
         }
 
-    def get_notes_by_entity(self, name: str, limit: int = 20) -> list[dict]:
+    def get_notes_by_entity(
+        self,
+        name: str,
+        limit: int = 20,
+        *,
+        include_private: bool = False,
+    ) -> list[dict]:
         """Заметки, связанные с сущностью по имени (без учёта регистра)."""
         conn = self.connect()
+        priv_clause = "" if include_private else "AND COALESCE(n.is_private, 0) = 0"
         rows = conn.execute(
-            """
+            f"""
             SELECT n.note_id, n.title, n.topic, n.tags, n.created_at
             FROM note_entities ne
             JOIN entities e ON e.id = ne.entity_id
             JOIN notes n ON n.note_id = ne.note_id
             WHERE LOWER(e.name) = LOWER(?)
               AND COALESCE(n.is_archived, 0) = 0
+              {priv_clause}
             ORDER BY n.created_at DESC, n.note_id ASC
             LIMIT ?
             """,
@@ -1689,19 +1720,24 @@ class StateManager:
         if not note_ids:
             return {}
         conn = self.connect()
-        placeholders = ",".join("?" for _ in note_ids)
-        rows = conn.execute(
-            f"""
-            SELECT note_id, AVG(score) AS avg_score, COUNT(*) AS n
-            FROM feedback
-            WHERE score BETWEEN 1 AND 5 AND note_id IN ({placeholders})
-            GROUP BY note_id
-            """,
-            tuple(note_ids),
-        ).fetchall()
-        return {
-            str(r["note_id"]): float(r["avg_score"]) for r in rows if r["avg_score"] is not None
-        }
+        result: dict[str, float] = {}
+        chunk_size = 400
+        for i in range(0, len(note_ids), chunk_size):
+            batch = note_ids[i : i + chunk_size]
+            placeholders = ",".join("?" for _ in batch)
+            rows = conn.execute(
+                f"""
+                SELECT note_id, AVG(score) AS avg_score, COUNT(*) AS n
+                FROM feedback
+                WHERE score BETWEEN 1 AND 5 AND note_id IN ({placeholders})
+                GROUP BY note_id
+                """,
+                tuple(batch),
+            ).fetchall()
+            for r in rows:
+                if r["avg_score"] is not None:
+                    result[str(r["note_id"])] = float(r["avg_score"])
+        return result
 
     # ---- История дайджестов (P4) ----
 
@@ -2052,7 +2088,7 @@ class StateManager:
         memory_id = uuid.uuid4().hex
         expires_at = None
         if ttl_days and ttl_days > 0:
-            expires_at = (datetime.now(timezone.utc) + timedelta(days=ttl_days)).isoformat()
+            expires_at = (datetime.now(timezone.utc) + timedelta(days=ttl_days)).strftime("%Y-%m-%d %H:%M:%S")
         importance = max(1, min(5, importance))
         c.execute(
             """
@@ -2307,7 +2343,6 @@ class StateManager:
         "test_passed",
         "confirmed_at",
         "applied_at",
-        "rejected_at",
         "reason",
         "eval_set_id",
         "confirmed_by",
@@ -2357,7 +2392,8 @@ class StateManager:
         c = conn or self.connect()
         own = conn is None
         try:
-            c.execute("BEGIN IMMEDIATE")
+            if own:
+                c.execute("BEGIN IMMEDIATE")
             target = c.execute(
                 """
                 SELECT 1 FROM prompt_history

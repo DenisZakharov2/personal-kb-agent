@@ -193,14 +193,13 @@ class PendingManager:
                 conn.rollback()
                 logger.warning("Pending-запрос %s уже в статусе %s", change_id, change["status"])
                 return False
-            # Проверка TTL (expires_at)
+            # Проверка TTL (expires_at) — обновляем внутри активной транзакции BEGIN IMMEDIATE.
             if change.get("expires_at"):
                 expires_at = change["expires_at"]
                 if expires_at <= datetime.now(timezone.utc).isoformat():
-                    conn.rollback()
                     conn.execute(
-                        "UPDATE pending_changes SET status = 'expired', updated_at = ? WHERE change_id = ?",
-                        (datetime.now(timezone.utc).isoformat(), change_id),
+                        "UPDATE pending_changes SET status = 'expired', revision = revision + 1 WHERE change_id = ?",
+                        (change_id,),
                     )
                     conn.commit()
                     logger.warning("Pending-запрос %s истёк (TTL)", change_id)
@@ -230,7 +229,14 @@ class PendingManager:
                 )
                 return False
 
+            conn.execute("SAVEPOINT apply_change")
             success = self._apply_change(change, conn=conn)
+            if success:
+                conn.execute("RELEASE SAVEPOINT apply_change")
+            else:
+                # Откатываем частичные мутации БД при сбое применения изменения.
+                conn.execute("ROLLBACK TO SAVEPOINT apply_change")
+                conn.execute("RELEASE SAVEPOINT apply_change")
 
             now = datetime.now(timezone.utc).isoformat()
             content_hash = hashlib.sha256(
@@ -377,7 +383,7 @@ class PendingManager:
                 self._apply_merge_notes(keep_id, drop_id, c)
             elif action == "reject_proposal":
                 proposal_id = parameters["proposal_id"]
-                if not self.state.update_proposal(proposal_id, status="rejected"):
+                if not self.state.update_proposal(proposal_id, conn=c, status="rejected"):
                     return self._apply_failed(
                         change, c, own, f"Предложение {proposal_id} не найдено"
                     )
