@@ -132,6 +132,7 @@ def build_digest(
     period: str = "daily",
     *,
     output: str = "vault",
+    include_private: bool | None = None,
 ) -> str | None:
     """Формирует дайджест за период.
 
@@ -146,9 +147,10 @@ def build_digest(
         date_from=date_from,
         date_to=date_to,
         include_archived=False,
-        include_private=output != "telegram",
+        include_private=(output != "telegram") if include_private is None else include_private,
         limit=500,
     )
+    notes = [n for n in notes if not llm.is_source_excluded(n.get("source_id"))]
     notes_md = _notes_to_markdown(notes)
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     user_prompt = f"""Период: {period} ({date_from or "все время"} — {date_to or "все время"}).
@@ -237,6 +239,7 @@ def build_moc(
     *,
     topic: str | None = None,
     all_topics: bool = False,
+    include_private: bool = True,
 ) -> str | list[str]:
     """Формирует MOC.
 
@@ -247,9 +250,10 @@ def build_moc(
     """
     notes = state.list_notes_by_period(
         include_archived=False,
-        include_private=True,
+        include_private=include_private,
         limit=1000,
     )
+    notes = [n for n in notes if not llm.is_source_excluded(n.get("source_id"))]
     vault_path = Path(config.vault_dir) if config.vault_dir else Path(config.data_dir) / "vault"
 
     if topic:

@@ -67,7 +67,12 @@ def build_graph(state: StateManager, *, include_private: bool = True) -> dict:
 
 
 def graph_neighbors(
-    state: StateManager, note_id: str, *, depth: int = 1, max_neighbors: int = 50
+    state: StateManager,
+    note_id: str,
+    *,
+    depth: int = 1,
+    max_neighbors: int = 50,
+    include_private: bool = True,
 ) -> list[dict]:
     """Соседи заметки по BFS до глубины depth (связи + общие сущности)."""
     depth = max(1, min(int(depth), 3))
@@ -101,11 +106,19 @@ def graph_neighbors(
 
     visited: dict[str, tuple[int, str]] = {}
     frontier = [note_id]
+    def _is_visible(nid: str) -> bool:
+        note = state.get_note(nid)
+        if note is None or note.get("is_archived"):
+            return False
+        if not include_private and note.get("is_private"):
+            return False
+        return True
+
     for level in range(1, depth + 1):
         next_frontier: list[str] = []
         for current in frontier:
             for other, relation in direct_neighbors(current):
-                if other == note_id or other in visited:
+                if other == note_id or other in visited or not _is_visible(other):
                     continue
                 visited[other] = (level, relation)
                 next_frontier.append(other)
@@ -128,11 +141,17 @@ def graph_neighbors(
     return neighbors
 
 
-def write_graph_export(state: StateManager, vault_path: Path, output_format: str) -> Path:
+def write_graph_export(
+    state: StateManager,
+    vault_path: Path,
+    output_format: str,
+    *,
+    include_private: bool = True,
+) -> Path:
     """Записывает экспорт графа в vault: graph.json или Graph.md (Obsidian)."""
     if output_format not in ("json", "obsidian"):
         raise ValueError(f"Неизвестный формат экспорта графа: {output_format!r}")
-    graph = build_graph(state)
+    graph = build_graph(state, include_private=include_private)
     export_dir = Path(vault_path) / "Graph"
     export_dir.mkdir(parents=True, exist_ok=True)
     if output_format == "json":
