@@ -52,9 +52,7 @@ class SecretFilter(logging.Filter):
             }
         elif isinstance(record.args, tuple):
             # Маскируем только строки, чтобы не ломать %d/%f форматирование числовых аргументов.
-            record.args = tuple(
-                mask_secrets(a) if isinstance(a, str) else a for a in record.args
-            )
+            record.args = tuple(mask_secrets(a) if isinstance(a, str) else a for a in record.args)
         if record.exc_text:
             record.exc_text = mask_secrets(record.exc_text)
         return True

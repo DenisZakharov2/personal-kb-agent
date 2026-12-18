@@ -215,7 +215,9 @@ class VaultManager:
             else:
                 folder = self._topic_folder(topic)
             raw_date = str(received_at or "")[:10]
-            safe_date = raw_date if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw_date) else slugify(raw_date)
+            safe_date = (
+                raw_date if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw_date) else slugify(raw_date)
+            )
             file_name = f"{safe_date}_{slugify(title)}.md"
             file_path = folder / file_name
             if file_path.exists():
@@ -298,7 +300,9 @@ class VaultManager:
         if self.state is not None:
             try:
                 conn = self.state.connect()
-                conn.execute("UPDATE notes SET file_path = ? WHERE note_id = ?", (str(target), note_id))
+                conn.execute(
+                    "UPDATE notes SET file_path = ? WHERE note_id = ?", (str(target), note_id)
+                )
                 conn.commit()
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Не удалось обновить file_path в БД после archive_note: %s", exc)
@@ -393,7 +397,9 @@ class VaultManager:
             if self.state is not None:
                 try:
                     conn = self.state.connect()
-                    conn.execute("UPDATE notes SET file_path = ? WHERE note_id = ?", (str(target), note_id))
+                    conn.execute(
+                        "UPDATE notes SET file_path = ? WHERE note_id = ?", (str(target), note_id)
+                    )
                     conn.commit()
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("Не удалось обновить file_path в БД после restore_note: %s", exc)

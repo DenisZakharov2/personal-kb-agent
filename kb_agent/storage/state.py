@@ -2088,7 +2088,9 @@ class StateManager:
         memory_id = uuid.uuid4().hex
         expires_at = None
         if ttl_days and ttl_days > 0:
-            expires_at = (datetime.now(timezone.utc) + timedelta(days=ttl_days)).strftime("%Y-%m-%d %H:%M:%S")
+            expires_at = (datetime.now(timezone.utc) + timedelta(days=ttl_days)).strftime(
+                "%Y-%m-%d %H:%M:%S"
+            )
         importance = max(1, min(5, importance))
         c.execute(
             """

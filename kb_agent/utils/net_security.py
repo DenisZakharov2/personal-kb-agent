@@ -66,7 +66,9 @@ def validate_public_url(url: str, *, resolve_dns: bool = True) -> str:
         return cleaned
 
     try:
-        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
+        infos = socket.getaddrinfo(
+            host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM
+        )
     except OSError as exc:
         raise UnsafeURLError(f"Не удалось разрешить DNS для {host}: {exc}") from exc
 
@@ -129,4 +131,10 @@ def safe_fetch_bytes(
     raise UnsafeURLError(f"Превышено максимальное число редиректов ({max_redirects}) для {url}")
 
 
-__all__ = ["MAX_REDIRECTS", "MAX_RESPONSE_BYTES", "UnsafeURLError", "safe_fetch_bytes", "validate_public_url"]
+__all__ = [
+    "MAX_REDIRECTS",
+    "MAX_RESPONSE_BYTES",
+    "UnsafeURLError",
+    "safe_fetch_bytes",
+    "validate_public_url",
+]

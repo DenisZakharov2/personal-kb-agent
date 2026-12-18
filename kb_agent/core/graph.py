@@ -106,6 +106,7 @@ def graph_neighbors(
 
     visited: dict[str, tuple[int, str]] = {}
     frontier = [note_id]
+
     def _is_visible(nid: str) -> bool:
         note = state.get_note(nid)
         if note is None or note.get("is_archived"):

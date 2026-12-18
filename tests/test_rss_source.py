@@ -34,17 +34,17 @@ def _fake_rss_feed(entries):
     for e in entries:
         items.append(f"""
         <item>
-            <title>{e['title']}</title>
-            <link>{e['link']}</link>
-            <guid>{e['id']}</guid>
-            <description>{e['summary']}</description>
+            <title>{e["title"]}</title>
+            <link>{e["link"]}</link>
+            <guid>{e["id"]}</guid>
+            <description>{e["summary"]}</description>
         </item>""")
     rss = f"""<?xml version="1.0" encoding="UTF-8"?>
     <rss version="2.0">
         <channel>
             <title>Test feed</title>
             <link>https://example.com/</link>
-            {''.join(items)}
+            {"".join(items)}
         </channel>
     </rss>"""
     return rss.encode("utf-8")

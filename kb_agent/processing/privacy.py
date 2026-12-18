@@ -66,6 +66,7 @@ def _generic_field_pattern(name: str) -> re.Pattern[str]:
     """Резервный шаблон для неизвестного имени поля (кэшируется)."""
     return re.compile(rf"(?im)^.*\b{re.escape(name)}\b.*$")
 
+
 def _split_csv(value: str | None) -> tuple[str, ...]:
     """Разбирает список через запятую в кортеж нормализованных значений."""
     if not value:

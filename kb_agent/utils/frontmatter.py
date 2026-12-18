@@ -38,10 +38,7 @@ def sanitize_frontmatter(fm_text: str) -> str:
             value
             and value[0] not in ('"', "'")
             and not is_flow_collection
-            and (
-                value.startswith(("@", "- ", "#", "*"))
-                or ": " in value
-            )
+            and (value.startswith(("@", "- ", "#", "*")) or ": " in value)
         ):
             indent = line[: len(line) - len(line.lstrip())]
             value_escaped = "'" + value.replace("'", "''") + "'"

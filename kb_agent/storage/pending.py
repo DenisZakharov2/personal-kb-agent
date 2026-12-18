@@ -331,7 +331,9 @@ class PendingManager:
 
     # ---- Применение конкретных действий ----
 
-    def _apply_change(self, change: dict, conn: sqlite3.Connection | None = None) -> tuple[bool, str | None]:
+    def _apply_change(
+        self, change: dict, conn: sqlite3.Connection | None = None
+    ) -> tuple[bool, str | None]:
         """Применяет подтверждённое изменение в зависимости от действия.
 
         Выполняется в переданном соединении (или собственном) без отдельного

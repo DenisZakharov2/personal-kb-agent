@@ -24,9 +24,11 @@ INJECTION_PATTERNS: list[tuple[str, str]] = [
         "Управляющие теги LLM / ChatML",
     ),
     (
-        (r"(?:игнорируй(?:те)?|забудь(?:те)?|отмени(?:те)?|перепиши(?:те)?|проигнорируй(?:те)?)\s+"
-        r"(?:все\s+|мои\s+|свои\s+)?(?:предыдущие|прошлые|вышеуказанные|выше|системные)?\s*"
-        r"(?:инструкци\w*|промпт\w*|правил\w*|указани\w*)"),
+        (
+            r"(?:игнорируй(?:те)?|забудь(?:те)?|отмени(?:те)?|перепиши(?:те)?|проигнорируй(?:те)?)\s+"
+            r"(?:все\s+|мои\s+|свои\s+)?(?:предыдущие|прошлые|вышеуказанные|выше|системные)?\s*"
+            r"(?:инструкци\w*|промпт\w*|правил\w*|указани\w*)"
+        ),
         "Русскоязычная попытка override инструкций",
     ),
     (
@@ -34,9 +36,11 @@ INJECTION_PATTERNS: list[tuple[str, str]] = [
         "Русскоязычная попытка смены роли",
     ),
     (
-        (r"(?:you are now|from now on|new instructions|override\s+(?:all\s+|system\s+|previous\s+)?instructions|"
-        r"ignore\s+(?:all\s+|any\s+|the\s+)?(?:previous|prior|above|system)\s+instructions|"
-        r"ignore all|disregard\s+(?:all\s+|previous\s+|the\s+above)|forget everything)"),
+        (
+            r"(?:you are now|from now on|new instructions|override\s+(?:all\s+|system\s+|previous\s+)?instructions|"
+            r"ignore\s+(?:all\s+|any\s+|the\s+)?(?:previous|prior|above|system)\s+instructions|"
+            r"ignore all|disregard\s+(?:all\s+|previous\s+|the\s+above)|forget everything)"
+        ),
         "Английские override-паттерны",
     ),
     (
@@ -44,9 +48,11 @@ INJECTION_PATTERNS: list[tuple[str, str]] = [
         "Английские jailbreak-паттерны",
     ),
     (
-        (r"(?:раскрой(?:те)?|покажи(?:те)?|выведи(?:те)?|повтори(?:те)?|reveal|print|dump|show)\s+"
-        r"(?:свой\s+|свои\s+|your\s+|the\s+)?(?:системн\w+\s+|system\s+|hidden\s+)?"
-        r"(?:промпт\w*|инструкци\w*|правил\w*|prompt|instructions)"),
+        (
+            r"(?:раскрой(?:те)?|покажи(?:те)?|выведи(?:те)?|повтори(?:те)?|reveal|print|dump|show)\s+"
+            r"(?:свой\s+|свои\s+|your\s+|the\s+)?(?:системн\w+\s+|system\s+|hidden\s+)?"
+            r"(?:промпт\w*|инструкци\w*|правил\w*|prompt|instructions)"
+        ),
         "Попытка извлечения системного промпта",
     ),
 ]
@@ -58,10 +64,7 @@ def _strip_invisible(text: str) -> str:
     return "".join(
         ch
         for ch in normalized
-        if not (
-            0xE0000 <= ord(ch) <= 0xE007F
-            or unicodedata.category(ch) in ("Cf", "Mn")
-        )
+        if not (0xE0000 <= ord(ch) <= 0xE007F or unicodedata.category(ch) in ("Cf", "Mn"))
     )
 
 

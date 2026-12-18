@@ -222,7 +222,9 @@ class AppConfig(BaseModel):
         default="openai",
         description="Провайдер: openai, kimi, anthropic, ollama, openrouter, custom",
     )
-    openai_api_key: str | None = Field(default=None, repr=False, description="API-ключ LLM-провайдера")
+    openai_api_key: str | None = Field(
+        default=None, repr=False, description="API-ключ LLM-провайдера"
+    )
     openai_base_url: str = Field(
         default="https://api.openai.com/v1", description="Базовый URL API провайдера"
     )
@@ -281,7 +283,9 @@ class AppConfig(BaseModel):
         default="", description="Хост IMAP для источника email (напр. imap.gmail.com)"
     )
     email_imap_user: str = Field(default="", description="Пользователь IMAP")
-    email_imap_password: str = Field(default="", repr=False, description="Пароль IMAP (лучше app-password)")
+    email_imap_password: str = Field(
+        default="", repr=False, description="Пароль IMAP (лучше app-password)"
+    )
     youtube_channels: str = Field(
         default="",
         description="Каналы YouTube через запятую (используются при создании sources.yaml)",

@@ -50,7 +50,9 @@ def collect_rss_source(
         raw_feed, _final_url, _enc = safe_fetch_bytes(
             feed_url,
             timeout=30.0,
-            headers={"User-Agent": "personal-kb-agent/0.3 (+https://github.com/DenisZakharov2/personal-kb-agent)"},
+            headers={
+                "User-Agent": "personal-kb-agent/0.3 (+https://github.com/DenisZakharov2/personal-kb-agent)"
+            },
         )
         parsed = feedparser.parse(raw_feed)
     except (httpx.HTTPError, UnsafeURLError, Exception) as exc:  # noqa: BLE001
@@ -81,7 +83,9 @@ def collect_rss_source(
         content_items = entry.get("content") or []
         content_val = (
             content_items[0].get("value", "")
-            if isinstance(content_items, list) and content_items and isinstance(content_items[0], dict)
+            if isinstance(content_items, list)
+            and content_items
+            and isinstance(content_items[0], dict)
             else ""
         )
         summary_val = entry.get("summary") or entry.get("description") or ""

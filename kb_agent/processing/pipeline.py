@@ -224,7 +224,11 @@ class Pipeline:
 
         collection_errors = list(collection.errors or [])
         processing_failed = digest.get("failed", 0)
-        ok = not collection_errors and processing_failed == 0 and not digest.get('breaker_open', False)
+        ok = (
+            not collection_errors
+            and processing_failed == 0
+            and not digest.get("breaker_open", False)
+        )
 
         # P2-14: Health summary — статус каждого источника (ok/failed/skipped).
         error_by_source: dict[str, str] = {}

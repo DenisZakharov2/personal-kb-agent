@@ -117,6 +117,7 @@ def _extract_json_block(text: str) -> str:
         return text[start : end + 1]
     return text
 
+
 # Статусы, при которых имеет смысл повторить запрос
 _RETRYABLE_STATUS = {408, 409, 425, 429, 500, 502, 503, 504}
 
@@ -190,7 +191,11 @@ class LLMClient:
         # Local-only by default (P3): без API-ключа пробуем локальный Ollama;
         # отключается KB_DISABLE_AUTO_OLLAMA=1. Локальные провайдеры ключа не требуют.
         if not self.api_key and self.provider not in ("ollama", "local", "custom"):
-            if os.environ.get("KB_DISABLE_AUTO_OLLAMA", "").strip().lower() not in ("1", "true", "yes"):
+            if os.environ.get("KB_DISABLE_AUTO_OLLAMA", "").strip().lower() not in (
+                "1",
+                "true",
+                "yes",
+            ):
                 local_model = _probe_local_ollama_model()
                 if local_model:
                     logger.info(
@@ -610,7 +615,9 @@ class LLMClient:
                 self.circuit_open = False
                 self.circuit_failures = 0
                 self.circuit_opened_at = None
-                logger.info("LLM (%s): circuit breaker half-open (stream), пробный запрос", self.provider)
+                logger.info(
+                    "LLM (%s): circuit breaker half-open (stream), пробный запрос", self.provider
+                )
             else:
                 self.last_response = LLMResponse(
                     text="",

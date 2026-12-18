@@ -232,7 +232,9 @@ def process_reindex(
                 "INSERT OR IGNORE INTO _seen_notes (note_id) VALUES (?)",
                 [(nid,) for nid in seen_note_ids],
             )
-            conn.execute("DELETE FROM notes_fts WHERE note_id NOT IN (SELECT note_id FROM _seen_notes)")
+            conn.execute(
+                "DELETE FROM notes_fts WHERE note_id NOT IN (SELECT note_id FROM _seen_notes)"
+            )
             conn.execute("DELETE FROM notes WHERE note_id NOT IN (SELECT note_id FROM _seen_notes)")
             conn.execute("DROP TABLE IF EXISTS _seen_notes")
         else:

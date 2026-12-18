@@ -64,6 +64,7 @@ _RU_ENDINGS = (
 )
 _EN_ENDINGS = ("ingly", "edly", "ing", "ed", "es", "ly", "s")
 
+
 def _stem_ru(word: str) -> str:
     for ending in _RU_ENDINGS:
         if word.endswith(ending) and len(word) - len(ending) >= 3:

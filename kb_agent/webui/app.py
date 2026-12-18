@@ -169,7 +169,10 @@ def run_webui(
         raise RuntimeError(
             "Web UI недоступен: установите extra webui (pip install '.[webui]')"
         ) from exc
-    if host not in ("127.0.0.1", "localhost", "::1") and not os.environ.get("KB_WEBUI_TOKEN", "").strip():
+    if (
+        host not in ("127.0.0.1", "localhost", "::1")
+        and not os.environ.get("KB_WEBUI_TOKEN", "").strip()
+    ):
         raise RuntimeError(
             "Запуск Web UI на не-loopback адресе запрещён без переменной окружения KB_WEBUI_TOKEN"
         )
