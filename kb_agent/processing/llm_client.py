@@ -89,28 +89,33 @@ def _split_for_summarize(text: str, target: int = _SUMMARIZE_CHUNK_SIZE) -> list
 
 
 def _extract_json_block(text: str) -> str:
-    """Извлекает JSON из ответа модели (вырезает markdown-блоки, если есть).
-
-    Сначала перебираются fenced-блоки и выбирается первый, который реально
-    парсится как JSON: вложенные объекты внутри ```-блока могут содержать
-    ``}`` раньше конца блока, поэтому слепое взятие ``\\{.*?\\}`` обрывало
-    валидный ответ. Если ни один блок не подошёл, используется «от первой
-    ``{`` до последней ``}``» как последний fallback.
-    """
+    """Извлекает первый валидный JSON-объект из ответа модели (в т.ч. при вложенных ```-блоках)."""
     text = text or ""
-    candidates = [m.group(1) for m in _JSON_BLOCK_RE.finditer(text)]
-    for candidate in candidates:
+    decoder = json.JSONDecoder()
+    search_starts: list[int] = []
+    for m in re.finditer(r"```(?:json)?\s*", text, re.IGNORECASE):
+        brace_pos = text.find("{", m.end())
+        if brace_pos != -1:
+            search_starts.append(brace_pos)
+    pos = text.find("{")
+    while pos != -1:
+        if pos not in search_starts:
+            search_starts.append(pos)
+        pos = text.find("{", pos + 1)
+
+    for start_idx in search_starts:
         try:
-            json.loads(candidate)
+            obj, end_idx = decoder.raw_decode(text, start_idx)
         except (ValueError, TypeError):
             continue
-        return candidate
+        if isinstance(obj, dict):
+            return text[start_idx:end_idx]
+
     start = text.find("{")
     end = text.rfind("}")
     if 0 <= start < end:
         return text[start : end + 1]
     return text
-
 
 # Статусы, при которых имеет смысл повторить запрос
 _RETRYABLE_STATUS = {408, 409, 425, 429, 500, 502, 503, 504}
@@ -185,7 +190,7 @@ class LLMClient:
         # Local-only by default (P3): без API-ключа пробуем локальный Ollama;
         # отключается KB_DISABLE_AUTO_OLLAMA=1. Локальные провайдеры ключа не требуют.
         if not self.api_key and self.provider not in ("ollama", "local", "custom"):
-            if not os.environ.get("KB_DISABLE_AUTO_OLLAMA"):
+            if os.environ.get("KB_DISABLE_AUTO_OLLAMA", "").strip().lower() not in ("1", "true", "yes"):
                 local_model = _probe_local_ollama_model()
                 if local_model:
                     logger.info(
@@ -285,24 +290,26 @@ class LLMClient:
         return self.redactor.redact_text(text)
 
     def _prepare_messages(self, messages: list[dict[str, str]]) -> list[dict[str, str]]:
-        """
-        \u0413\u043e\u0442\u043e\u0432\u0438\u0440\u0442 \u0441\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u044f \u043a \u043e\u0442\u043f\u0440\u0430\u0432\u043a\u0435: \u043f\u0440\u0438\u043c\u0435\u043d\u044f\u0435\u0442 redaction \u0438 prompt injection protection."""
+        """Готовит сообщения к отправке: применяет redaction и защиту от prompt injection."""
         from kb_agent.utils.prompt_security import prompt_scanner
 
         prepared_messages = []
         for message in messages:
+            role = (message.get("role") or "").strip().lower()
             content = message.get("content", "")
 
-            # Защита от prompt injection
-            is_safe, patterns = prompt_scanner.scan(content)
-            if not is_safe:
-                logger.warning(
-                    "Prompt injection attempt detected in message! Patterns: %s. "
-                    "Content will be sanitized.",
-                    patterns,
-                )
-                # Сантизация содержимого
-                content, _ = prompt_scanner.sanitize(content)
+            # Сканируем и санитизируем только недоверенные пользовательские сообщения,
+            # чтобы не повреждать доверенные системные промпты.
+            if role != "system":
+                is_safe, patterns = prompt_scanner.scan(content)
+                if not is_safe:
+                    logger.warning(
+                        "Prompt injection attempt detected in message! Patterns: %s. "
+                        "Content will be sanitized.",
+                        patterns,
+                    )
+                    # Санитизация содержимого (с сохранением регистра)
+                    content, _ = prompt_scanner.sanitize(content)
 
             # Применение redaction для нелокальных провайдеров
             if not self.is_local and self.redactor.has_fields:
@@ -414,7 +421,8 @@ class LLMClient:
                 suspicious = [
                     str(message.get("content") or "")
                     for message in messages
-                    if not prompt_scanner.scan(str(message.get("content") or ""))[0]
+                    if (message.get("role") or "").strip().lower() != "system"
+                    and not prompt_scanner.scan(str(message.get("content") or ""))[0]
                 ]
             except Exception:  # noqa: BLE001
                 suspicious = []
@@ -466,75 +474,84 @@ class LLMClient:
         start = time.time()
         last_error = ""
 
-        for attempt in range(attempts):
-            try:
-                with httpx.Client(timeout=self.timeout, trust_env=False) as client:
+        with httpx.Client(timeout=self.timeout, trust_env=False) as client:
+            for attempt in range(attempts):
+                try:
                     resp = client.post(url, headers=headers, json=payload)
-                latency_ms = (time.time() - start) * 1000
+                    latency_ms = (time.time() - start) * 1000
 
-                if resp.status_code in _RETRYABLE_STATUS and attempt + 1 < attempts:
-                    last_error = f"HTTP {resp.status_code}"
-                    logger.warning(
-                        "LLM (%s): %s, повтор %s/%s",
-                        self.provider,
-                        last_error,
-                        attempt + 1,
-                        attempts - 1,
+                    if resp.status_code in _RETRYABLE_STATUS and attempt + 1 < attempts:
+                        last_error = f"HTTP {resp.status_code}"
+                        logger.warning(
+                            "LLM (%s): %s, повтор %s/%s",
+                            self.provider,
+                            last_error,
+                            attempt + 1,
+                            attempts - 1,
+                        )
+                        retry_after = resp.headers.get("Retry-After")
+                        delay = 0.5 * (2**attempt) + random.uniform(0, 0.5)
+                        if retry_after:
+                            try:
+                                delay = max(0.1, min(float(retry_after), 60.0))
+                            except ValueError:
+                                pass
+                        time.sleep(delay)
+                        continue
+
+                    if resp.status_code != 200:
+                        logger.error("LLM ошибка %s: %s", resp.status_code, resp.text[:500])
+                        if resp.status_code in _RETRYABLE_STATUS or resp.status_code >= 500:
+                            self._record_failure()
+                        self.last_response = LLMResponse(
+                            text="",
+                            model=model,
+                            prompt_tokens=0,
+                            completion_tokens=0,
+                            latency_ms=latency_ms,
+                            error=f"HTTP {resp.status_code}: {resp.text[:200]}",
+                        )
+                        return self.last_response
+
+                    data = resp.json()
+                    choices = data.get("choices") or []
+                    if not choices:
+                        raise ValueError("LLM вернул пустой список choices")
+                    choice = choices[0] or {}
+                    text = (choice.get("message") or {}).get("content") or ""
+                    usage = data.get("usage") or {}
+                    self.last_response = LLMResponse(
+                        text=text,
+                        model=model,
+                        prompt_tokens=usage.get("prompt_tokens", 0),
+                        completion_tokens=usage.get("completion_tokens", 0),
+                        latency_ms=latency_ms,
                     )
-                    time.sleep(0.5 * (2**attempt) + random.uniform(0, 0.5))
-                    self._record_failure()
-                    continue
-
-                if resp.status_code != 200:
-                    logger.error("LLM ошибка %s: %s", resp.status_code, resp.text[:500])
+                    self._record_success()
+                    return self.last_response
+                except Exception as exc:
+                    last_error = str(exc)
+                    if attempt + 1 < attempts:
+                        logger.warning(
+                            "LLM (%s): %s, повтор %s/%s",
+                            self.provider,
+                            last_error,
+                            attempt + 1,
+                            attempts - 1,
+                        )
+                        time.sleep(0.5 * (2**attempt) + random.uniform(0, 0.5))
+                        continue
+                    logger.exception("Ошибка при вызове LLM API")
                     self._record_failure()
                     self.last_response = LLMResponse(
                         text="",
                         model=model,
                         prompt_tokens=0,
                         completion_tokens=0,
-                        latency_ms=latency_ms,
-                        error=f"HTTP {resp.status_code}: {resp.text[:200]}",
+                        latency_ms=(time.time() - start) * 1000,
+                        error=last_error,
                     )
                     return self.last_response
-
-                data = resp.json()
-                choice = data["choices"][0]
-                text = choice.get("message", {}).get("content", "")
-                usage = data.get("usage", {})
-                self.last_response = LLMResponse(
-                    text=text,
-                    model=model,
-                    prompt_tokens=usage.get("prompt_tokens", 0),
-                    completion_tokens=usage.get("completion_tokens", 0),
-                    latency_ms=latency_ms,
-                )
-                self._record_success()
-                return self.last_response
-            except Exception as exc:
-                last_error = str(exc)
-                if attempt + 1 < attempts:
-                    logger.warning(
-                        "LLM (%s): %s, повтор %s/%s",
-                        self.provider,
-                        last_error,
-                        attempt + 1,
-                        attempts - 1,
-                    )
-                    time.sleep(0.5 * (2**attempt) + random.uniform(0, 0.5))
-                    self._record_failure()
-                    continue
-                logger.exception("Ошибка при вызове LLM API")
-                self._record_failure()
-                self.last_response = LLMResponse(
-                    text="",
-                    model=model,
-                    prompt_tokens=0,
-                    completion_tokens=0,
-                    latency_ms=(time.time() - start) * 1000,
-                    error=last_error,
-                )
-                return self.last_response
 
         # Недостижимо (цикл всегда возвращает результат), но нужно для типизации
         self.last_response = LLMResponse(
@@ -585,15 +602,25 @@ class LLMClient:
             )
             return
         if self.circuit_open:
-            self.last_response = LLMResponse(
-                text="",
-                model=model,
-                prompt_tokens=0,
-                completion_tokens=0,
-                latency_ms=0.0,
-                error="LLM circuit breaker открыт",
-            )
-            return
+            now = time.time()
+            if (
+                self.circuit_opened_at is not None
+                and now - self.circuit_opened_at >= self.circuit_reset_after
+            ):
+                self.circuit_open = False
+                self.circuit_failures = 0
+                self.circuit_opened_at = None
+                logger.info("LLM (%s): circuit breaker half-open (stream), пробный запрос", self.provider)
+            else:
+                self.last_response = LLMResponse(
+                    text="",
+                    model=model,
+                    prompt_tokens=0,
+                    completion_tokens=0,
+                    latency_ms=0.0,
+                    error="LLM circuit breaker открыт",
+                )
+                return
         payload = {
             "model": model,
             "messages": self._prepare_messages(messages),
@@ -752,13 +779,19 @@ class LLMClient:
                 error=f"источник {source_name} исключён политикой redaction",
             )
             return SummaryData(topic=self._validate_topic("Общее", topics))
-        topics_hint = (
-            f"\nДопустимые темы (выберите ровно одну): {', '.join(topics)}" if topics else ""
-        )
-        if system_prompt is None:
-            from kb_agent.utils.language import detect_language as _detect_lang
+        from kb_agent.utils.language import detect_language
 
-            if _detect_lang(raw_text) == "en":
+        detected_language = detect_language(raw_text)
+        if detected_language == "en":
+            topics_hint = (
+                f"\nAllowed topics (pick exactly one): {', '.join(topics)}" if topics else ""
+            )
+        else:
+            topics_hint = (
+                f"\nДопустимые темы (выберите ровно одну): {', '.join(topics)}" if topics else ""
+            )
+        if system_prompt is None:
+            if detected_language == "en":
                 system_prompt = get_prompt_text("summarize_prompt_en.md", self.config)
             if not system_prompt:
                 system_prompt = (
@@ -774,9 +807,8 @@ class LLMClient:
                     "Не придумывайте фактов, которых нет в тексте. "
                     "Если информации мало — честно укажите это в контенте."
                 )
-        from kb_agent.utils.language import detect_language
-
-        detected_language = detect_language(raw_text)
+        elif topics_hint and ", ".join(topics) not in system_prompt:
+            system_prompt = f"{system_prompt.rstrip()}{topics_hint}"
         language_hint = (
             f"\nЯзык исходного текста: {detected_language}. "
             "Создавайте title и content заметки на языке источника."
@@ -858,10 +890,9 @@ class LLMClient:
         for attempt in range(self.max_retries + 1):
             resp = self.complete(messages)
             if resp.error:
+                # Сетевые/HTTP-повторы уже выполнены внутри complete(); не умножаем их повторно.
                 last_error = resp.error or "пустой ответ от LLM"
-                if attempt + 1 <= self.max_retries:
-                    time.sleep(0.5 * (2**attempt))
-                continue
+                break
             try:
                 data = json.loads(_extract_json_block(resp.text))
                 summary = SummaryData(**data)
