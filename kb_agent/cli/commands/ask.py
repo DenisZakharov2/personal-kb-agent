@@ -242,7 +242,7 @@ def update_check_command(
                         f"'{d.title_2}' ({d.similarity_reason})"
                     )
             else:
-                typer.echo("Дубликатов не найдены.")
+                typer.echo("Дубликатов не найдено.")
             typer.echo("")
             for s in report.suggestions:
                 typer.echo(f"- {s}")

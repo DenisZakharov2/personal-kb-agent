@@ -166,6 +166,7 @@ class Pipeline:
         except Exception as exc:  # noqa: BLE001
             logger.debug("Relevance Gate без embeddings: %s", exc)
             embedding_engine = None
+        self._embedding_engine = embedding_engine
         self.relevance = RelevanceGate(profile, embedding_engine=embedding_engine)
         logger.info("Профиль загружен: темы=%s", list(self.relevance.topics))
 
@@ -223,7 +224,7 @@ class Pipeline:
 
         collection_errors = list(collection.errors or [])
         processing_failed = digest.get("failed", 0)
-        ok = not collection_errors and processing_failed == 0
+        ok = not collection_errors and processing_failed == 0 and not digest.get('breaker_open', False)
 
         # P2-14: Health summary — статус каждого источника (ok/failed/skipped).
         error_by_source: dict[str, str] = {}
@@ -294,7 +295,7 @@ class Pipeline:
     def _process_queue(self) -> dict:
         """Обрабатывает элементы из raw_queue с lease-захватом и повторами.
 
-        Использует claim_next для атоматического захвата заданий.
+        Использует claim_next для атомарного захвата заданий.
         Повторяет failed элементы после истечения next_retry_at.
         Освобождает зависшие processing элементы после истечения lease.
         """
@@ -472,7 +473,6 @@ class Pipeline:
 
                 # Индексируем в FTS5 (при дубле note_id обновляется запись, revision + 1).
                 content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
-                self.state.remove_from_index(note_id)
                 self.state.index_note(
                     note_id=note_id,
                     title=final_title,
@@ -734,7 +734,7 @@ class Pipeline:
 
 
 def run_digest(config: AppConfig) -> str:
-    """Формирует текстовой дайджест запуска для пользователя."""
+    """Формирует текстовый дайджест запуска для пользователя."""
     pipeline = Pipeline(config)
     try:
         result = pipeline.run()

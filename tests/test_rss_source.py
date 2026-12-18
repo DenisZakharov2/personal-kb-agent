@@ -27,6 +27,29 @@ def _entry(eid, title, link, summary, published_parsed=None):
     return e
 
 
+def _fake_rss_feed(entries):
+    """Создаёт фиктивные байты RSS-фида для тестов."""
+    # Создаём минимальный RSS XML
+    items = []
+    for e in entries:
+        items.append(f"""
+        <item>
+            <title>{e['title']}</title>
+            <link>{e['link']}</link>
+            <guid>{e['id']}</guid>
+            <description>{e['summary']}</description>
+        </item>""")
+    rss = f"""<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0">
+        <channel>
+            <title>Test feed</title>
+            <link>https://example.com/</link>
+            {''.join(items)}
+        </channel>
+    </rss>"""
+    return rss.encode("utf-8")
+
+
 class TestRssNormalize:
     def test_rss_url_generates_source_id(self):
         sid, url, stype = normalize_source("rss", "https://example.com/feed.xml")
@@ -50,10 +73,11 @@ class TestRssCollect:
             _entry("e2", "Новость 2", "https://example.com/2", "Текст 2"),
         ]
 
-        def fake_parse(url):
-            return _FakeParsed(entries)
-
-        monkeypatch.setattr("kb_agent.sources.rss.feedparser.parse", fake_parse)
+        fake_feed = _fake_rss_feed(entries)
+        monkeypatch.setattr(
+            "kb_agent.sources.rss.safe_fetch_bytes",
+            lambda url, timeout=30.0, headers=None: (fake_feed, url, "utf-8"),
+        )
 
         result = collect_rss_source(state, "rss_test", "https://example.com/feed", limit=10)
         assert result["new"] == 2
@@ -61,8 +85,10 @@ class TestRssCollect:
 
     def test_collect_dedups_on_second_run(self, state, monkeypatch):
         entries = [_entry("e1", "Новость", "https://example.com/1", "Текст")]
+        fake_feed = _fake_rss_feed(entries)
         monkeypatch.setattr(
-            "kb_agent.sources.rss.feedparser.parse", lambda url: _FakeParsed(entries)
+            "kb_agent.sources.rss.safe_fetch_bytes",
+            lambda url, timeout=30.0, headers=None: (fake_feed, url, "utf-8"),
         )
 
         first = collect_rss_source(state, "rss_test", "https://example.com/feed", limit=10)
@@ -73,8 +99,10 @@ class TestRssCollect:
 
     def test_collect_respects_limit(self, state, monkeypatch):
         entries = [_entry(f"e{i}", f"T{i}", f"https://example.com/{i}", "x") for i in range(5)]
+        fake_feed = _fake_rss_feed(entries)
         monkeypatch.setattr(
-            "kb_agent.sources.rss.feedparser.parse", lambda url: _FakeParsed(entries)
+            "kb_agent.sources.rss.safe_fetch_bytes",
+            lambda url, timeout=30.0, headers=None: (fake_feed, url, "utf-8"),
         )
         result = collect_rss_source(state, "rss_test", "https://example.com/feed", limit=2)
         assert result["new"] == 2

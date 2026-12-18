@@ -1,4 +1,4 @@
-"""Единая утилита для санизации YAML frontmatter (Этап 2/5).
+"""Единая утилита для санитизации YAML frontmatter (Этап 2/5).
 
 Экранирует YAML-значения, которые ``safe_load`` не примет вне кавычек.
 PyYAML не принимает:
@@ -30,13 +30,17 @@ def sanitize_frontmatter(fm_text: str) -> str:
         key = stripped[:colon_pos]
         value = stripped[colon_pos + 2 :]
         # Не в кавычках и содержит спецсимволы YAML — экранируем.
+        # Не портим валидные YAML flow-коллекции ([...], {...}) и булевы/null значения.
+        is_flow_collection = (value.startswith("[") and value.endswith("]")) or (
+            value.startswith("{") and value.endswith("}")
+        )
         if (
             value
             and value[0] not in ('"', "'")
+            and not is_flow_collection
             and (
-                value.startswith(("@", "- ", "#", "*", "[", "{"))
+                value.startswith(("@", "- ", "#", "*"))
                 or ": " in value
-                or value.lower() in ("true", "false", "null", "~")
             )
         ):
             indent = line[: len(line) - len(line.lstrip())]

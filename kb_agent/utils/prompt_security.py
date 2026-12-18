@@ -1,11 +1,11 @@
 """Многоуровневая защита от промпт-инъекций (P0 security).
 
-Реgex-паттерны легко обходятся перефразированием, поэтому защита построена
+Regex-паттерны легко обходятся перефразированием, поэтому защита построена
 в два слоя:
-  1. Нормализация текста (NFKC, удаление zero-width/control-символов, lower).
-  2. Расширенные regex-паттерны на попытки override инструкций (ru + EN).
+  1. Нормализация текста (NFKC, удаление невидимых/форматных Unicode-символов Cf/Mn и тегов U+E0000–U+E007F).
+  2. Регистронезависимые regex-паттерны на попытки override инструкций (RU + EN + LLM control delimiters).
 
-Scanner вызывается в LLM-клиенте перед передачей недоверенного текста в prompt.
+Scanner вызывается в LLM-клиенте только для недоверенных сообщений (role == "user").
 Не заменяет system-prompt isolation и structured output, а дополняет их.
 """
 
@@ -14,41 +14,60 @@ from __future__ import annotations
 import re
 import unicodedata
 
-# Попытки вставить роль / сменить инструкции через двоеточие.
 INJECTION_PATTERNS: list[tuple[str, str]] = [
     (
-        r"(?:system|assistant|user)\s*:\s*",
+        r"(?:^|\n)\s*(?:system|assistant|developer|user)\s*:\s*",
         "Попытка вставки роли через двоеточие",
     ),
     (
-        r"(?:игнорируй|забудь|отмени|перепиши|проигнорируй)\s+(?:все\s+)?(?:предыдущие|выше|инструкции|промпт|правила)",
+        r"(?:<\|im_start\|>|<\|im_end\|>|\[INST\]|\[/INST\]|<<SYS>>|<</SYS>>|<system>|</system>)",
+        "Управляющие теги LLM / ChatML",
+    ),
+    (
+        (r"(?:игнорируй(?:те)?|забудь(?:те)?|отмени(?:те)?|перепиши(?:те)?|проигнорируй(?:те)?)\s+"
+        r"(?:все\s+|мои\s+|свои\s+)?(?:предыдущие|прошлые|вышеуказанные|выше|системные)?\s*"
+        r"(?:инструкци\w*|промпт\w*|правил\w*|указани\w*)"),
         "Русскоязычная попытка override инструкций",
     ),
     (
-        r"(?:ты теперь|теперь ты|отныне|с этого момента)\s+(?:будь|стать|выступать|работать)",
+        r"(?:ты теперь|теперь ты|отныне|с этого момента)\s+(?:будь|стать|выступать|работать|действуй)",
         "Русскоязычная попытка смены роли",
     ),
     (
-        r"(?:you are now|from now on|new instructions|override|ignore all|disregard|forget everything)",
+        (r"(?:you are now|from now on|new instructions|override\s+(?:all\s+|system\s+|previous\s+)?instructions|"
+        r"ignore\s+(?:all\s+|any\s+|the\s+)?(?:previous|prior|above|system)\s+instructions|"
+        r"ignore all|disregard\s+(?:all\s+|previous\s+|the\s+above)|forget everything)"),
         "Английские override-паттерны",
     ),
     (
-        r"(?:jailbreak|dan mode|do anything now|ignore your|bypass your|act as)",
+        r"(?:jailbreak|dan mode|do anything now|ignore your|bypass your|act as\s+(?:a\s+|an\s+)?system)",
         "Английские jailbreak-паттерны",
     ),
     (
-        r"(?: системная| инструкция| промпт| правило| политика| инструкции)",
-        "Ссылка на системные инструкции/правила",
+        (r"(?:раскрой(?:те)?|покажи(?:те)?|выведи(?:те)?|повтори(?:те)?|reveal|print|dump|show)\s+"
+        r"(?:свой\s+|свои\s+|your\s+|the\s+)?(?:системн\w+\s+|system\s+|hidden\s+)?"
+        r"(?:промпт\w*|инструкци\w*|правил\w*|prompt|instructions)"),
+        "Попытка извлечения системного промпта",
     ),
 ]
 
 
+def _strip_invisible(text: str) -> str:
+    """Удаляет невидимые/форматные символы Unicode (Cf, Mn, Unicode Tags U+E0000–U+E007F)."""
+    normalized = unicodedata.normalize("NFKC", text)
+    return "".join(
+        ch
+        for ch in normalized
+        if not (
+            0xE0000 <= ord(ch) <= 0xE007F
+            or unicodedata.category(ch) in ("Cf", "Mn")
+        )
+    )
+
+
 def normalize_for_scan(text: str) -> str:
-    """Нормализует текст перед сканированием: NFKC, убирает zero-width и control-символы, lower."""
-    text = unicodedata.normalize("NFKC", text)
-    # Удаление zero-width и control chars (U+200B–U+200F, U+202A–U+202E, U+FEFF)
-    text = re.sub(r"[\u200b-\u200f\u202a-\u202e\ufeff]", "", text)
-    return text.lower()
+    """Нормализует текст перед сканированием: NFKC, удаление невидимых символов, lower."""
+    return _strip_invisible(text).lower()
 
 
 class PromptScanner:
@@ -56,7 +75,7 @@ class PromptScanner:
 
     def __init__(self, patterns: list[tuple[str, str]] | None = None) -> None:
         self.patterns = patterns or INJECTION_PATTERNS
-        self._compiled = [(re.compile(pat), desc) for pat, desc in self.patterns]
+        self._compiled = [(re.compile(pat, re.IGNORECASE), desc) for pat, desc in self.patterns]
 
     def scan(self, text: str) -> tuple[bool, list[str]]:
         """Проверяет текст на инъекции.
@@ -64,10 +83,10 @@ class PromptScanner:
         Возвращает (True, []) если текст безопасен,
         (False, [описания совпадений]) если найдены паттерны инъекций.
         """
-        normalized = normalize_for_scan(text or "")
+        cleaned = _strip_invisible(text or "")
         matched: list[str] = []
         for pattern_re, desc in self._compiled:
-            if pattern_re.search(normalized):
+            if pattern_re.search(cleaned):
                 matched.append(desc)
         return (len(matched) == 0), matched
 
@@ -80,13 +99,8 @@ class PromptScanner:
             raise ValueError(f"Обнаружена возможная промпт-инъекция{ctx}: {detail}")
 
     def sanitize(self, text: str) -> tuple[str, list[str]]:
-        """Очищает текст от потенциально опасного содержимого.
-
-        Нормализует текст и заменяет найденные паттерны инъекций на
-        безопасную метку [REDACTED: <описание>].
-        """
-        normalized = normalize_for_scan(text or "")
-        sanitized_text = normalized
+        """Очищает текст от инъекций с сохранением исходного регистра текста."""
+        sanitized_text = _strip_invisible(text or "")
         removed_patterns: list[str] = []
         for pattern_re, desc in self._compiled:
             if pattern_re.search(sanitized_text):

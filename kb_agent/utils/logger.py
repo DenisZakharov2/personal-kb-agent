@@ -16,10 +16,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 _SECRET_PATTERNS = [
-    (re.compile(r"(sk-[A-Za-z0-9]{20,})"), "sk-***"),
-    (re.compile(r"(sk-or-[A-Za-z0-9]{20,})"), "sk-or-***"),
+    (re.compile(r"(sk-(?:proj|ant|or-v1|or)-[A-Za-z0-9_-]{16,})"), "sk-***"),
+    (re.compile(r"(sk-[A-Za-z0-9_-]{20,})"), "sk-***"),
+    (re.compile(r"(AKIA[0-9A-Z]{16})"), "aws-***"),
+    (re.compile(r"(AIza[0-9A-Za-z_-]{35})"), "gcp-***"),
     (re.compile(r"(eyJ[A-Za-z0-9_-]{20,})"), "jwt-***"),
-    (re.compile(r"(password|passwd|pwd|secret|token|api_key|apikey)\s*[:=]\s*(\S+)"), r"\1=***"),
+    (
+        re.compile(
+            r"(password|passwd|pwd|secret|token|api_key|apikey)\s*[:=]\s*(\S+)",
+            re.IGNORECASE,
+        ),
+        r"\1=***",
+    ),
 ]
 
 _LOGGER_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
@@ -36,10 +44,19 @@ def mask_secrets(text: str) -> str:
 
 class SecretFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
-        if record.msg:
-            record.msg = mask_secrets(str(record.msg))
-        if record.args:
-            record.args = tuple(mask_secrets(str(a)) for a in record.args)
+        if isinstance(record.msg, str):
+            record.msg = mask_secrets(record.msg)
+        if isinstance(record.args, dict):
+            record.args = {
+                k: mask_secrets(v) if isinstance(v, str) else v for k, v in record.args.items()
+            }
+        elif isinstance(record.args, tuple):
+            # Маскируем только строки, чтобы не ломать %d/%f форматирование числовых аргументов.
+            record.args = tuple(
+                mask_secrets(a) if isinstance(a, str) else a for a in record.args
+            )
+        if record.exc_text:
+            record.exc_text = mask_secrets(record.exc_text)
         return True
 
 

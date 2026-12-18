@@ -151,8 +151,8 @@ class CoreImporter:
                     content=body.strip(),
                 )
 
-                # Добавляем в raw_queue как processed (чтобы не собирать повторно)
-                self.state.enqueue(
+                # Добавляем в raw_queue и сразу помечаем processed (чтобы не переобрабатывать).
+                queue_id = self.state.enqueue(
                     source_id=source_id,
                     external_id=external_id or f"import_{note_id}",
                     canonical_url=canonical_url,
@@ -161,6 +161,9 @@ class CoreImporter:
                     raw_hash=raw_hash,
                     published_at=published_at,
                 )
+                if queue_id is not None:
+                    self.state.set_queue_item_note_id(queue_id, note_id)
+                    self.state.mark_processed(queue_id)
 
                 report.imported += 1
                 report.details.append(f"Импортировано: {f} → {file_path}")

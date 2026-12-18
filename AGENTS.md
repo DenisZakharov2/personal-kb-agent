@@ -1,0 +1,37 @@
+# AGENTS.md — Инструкция для ИИ-агентов разработки
+
+Этот файл описывает архитектуру, обязательные инварианты и команды проверки для AI-агентов (Claude Code, Cursor, Codex и др.), вносящих изменения в репозиторий `personal-kb-agent`.
+
+## Карта архитектуры
+- `kb_agent/sources/` — коллекторы источников (`telegram`, `youtube`, `rss`, `local_files`, `web`, `email`, `pocket`) и `registry.py`.
+- `kb_agent/processing/` — `llm_client.py` (вызов LLM, circuit breaker, retry, JSON extraction), `privacy.py` (маскировка PII, приватные теги/источники, `is_local_provider`), `language.py`.
+- `kb_agent/storage/` — `state.py` (SQLite WAL + FTS5 + миграции схемы), `vault.py` (Markdown-заметки с YAML frontmatter, атомарная запись), `pending.py` (pending-подтверждения с `BEGIN IMMEDIATE` и `SAVEPOINT`), `embeddings.py`/`graph.py`.
+- `kb_agent/core/` — `pipeline.py`, `embeddings.py` (E5-префиксы `query:` / `passage:`), `search.py`, `digest.py`, `insights.py`, `graph.py`, `import_core.py`, `self_improvement.py`.
+- `kb_agent/agents/mcp_server.py` — MCP-сервер (stdio JSON-RPC), кэш ML-моделей (`_Runtime`), rate limiter и 3-уровневая модель прав.
+- `kb_agent/cli/` — Typer CLI (`kb-agent ...`).
+- `kb_agent/webui/app.py` — опциональный read-only Web UI (`kb-agent webui`).
+- `kb_agent/utils/` — `net_security.py` (SSRF-защита), `prompt_security.py` (PromptScanner), `logger.py` (SecretFilter), `frontmatter.py`, `stemmer.py`.
+- `config/prompts/` и `kb_agent/resources/prompts/` — зеркалируемые промпты (должны быть идентичны байт-в-байт).
+
+## Обязательные команды проверки
+Перед завершением любых изменений запустите:
+```bash
+pytest -q
+ruff check .
+python scripts/check_mypy_baseline.py
+python scripts/check_prompts_sync.py
+```
+
+## Ненарушимые инварианты безопасности и архитектуры
+1. **SSRF-защита:** Любые внешние HTTP-запросы к пользовательским URL (`web`, `rss` и новые источники) должны идти через `kb_agent/utils/net_security.py` (`safe_fetch_bytes` / `validate_public_url`) с проверкой каждого редиректа и лимитом размера ответа.
+2. **Приватность по умолчанию (`include_private=False`):** Все MCP-инструменты, граф, инсайты, дайджесты и MOC обязаны исключать приватные заметки и приватные источники (`llm.is_source_excluded(...)`), если пользователь явно не разрешил обратное в локальном CLI.
+3. **Не санитизировать `system`-промпты:** `PromptScanner` применяется только к недоверенным данным (`user`-контент, сырые тексты, содержимое заметок). Сообщения с `role == "system"` никогда не проходят через `PromptScanner`.
+4. **Оборачивание заметок для LLM:** Содержимое заметок, передаваемое в LLM или возвращаемое через MCP (`kb_get_note`), считается недоверенными данными (`<untrusted_note>...</untrusted_note>`).
+5. **Безопасность провайдеров:** `is_local_provider(provider, base_url)` проверяет реальный хост `base_url` через `ipaddress.is_loopback`, а не только имя провайдера.
+6. **Транзакции SQLite:** Многошаговые изменения состояния (`PendingManager.confirm_change`, активация версий промптов) выполняются в `BEGIN IMMEDIATE` с `SAVEPOINT` для атомарного отката. Бэкап SQLite выполняется только через `sqlite3.Connection.backup()` или после `PRAGMA wal_checkpoint(TRUNCATE)`.
+7. **Синхронность промптов:** При правке любого файла в `config/prompts/` обязательно обновите копию в `kb_agent/resources/prompts/` и проверьте `python scripts/check_prompts_sync.py`.
+8. **3-уровневая модель MCP-инструментов:**
+   - *Read-only* (доступны сразу): `kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`, `kb_recall`, `kb_semantic_search`, `kb_hybrid_search`, `kb_ask_with_sources`, `kb_get_entity`, `kb_graph_neighbors`, `kb_metrics`.
+   - *Direct write / vault generation* (пишут в память/граф/vault без `confirm`, но с rate limit и проверкой приватности): `kb_remember`, `kb_forget`, `kb_summarize_session`, `kb_detect_contradictions`, `kb_digest`, `kb_moc`, `kb_export_graph`.
+   - *Human-confirmed pending writes* (создают `pending_changes`, применяются только человеком через `kb-agent confirm <id>`): `kb_add_source`, `kb_remove_source`, `kb_enable_source`, `kb_update_profile`, `kb_revert_prompt`, `kb_reject_proposal`, `kb_propose_merge`.
+9. **Безопасность путей:** При чтении локальных файлов запрещены symlink-выходы за корень (`is_relative_to`), а при записи в vault и config — только атомарная запись (`mkstemp` + `fsync` + `os.replace`) внутри разрешённых директорий.

@@ -578,12 +578,12 @@ def self_improve_rollback(
                 "from_version": current["version"],
                 "to_version": version,
                 "status": "rolled_back",
-                "message": f"Промпт '{prompt_name}' откатан к версии {version}.",
+                "message": f"Промпт '{prompt_name}' откачен к версии {version}.",
             }
             if json_output:
                 _output_json(result)
             else:
-                typer.echo(f"✓ Промпт '{prompt_name}' откатан к версии {version}.")
+                typer.echo(f"✓ Промпт '{prompt_name}' откачен к версии {version}.")
         else:
             result = {
                 "prompt_name": prompt_name,

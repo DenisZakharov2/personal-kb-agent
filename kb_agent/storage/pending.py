@@ -193,14 +193,13 @@ class PendingManager:
                 conn.rollback()
                 logger.warning("Pending-запрос %s уже в статусе %s", change_id, change["status"])
                 return False
-            # Проверка TTL (expires_at)
+            # Проверка TTL (expires_at) — обновляем внутри активной транзакции BEGIN IMMEDIATE.
             if change.get("expires_at"):
                 expires_at = change["expires_at"]
                 if expires_at <= datetime.now(timezone.utc).isoformat():
-                    conn.rollback()
                     conn.execute(
-                        "UPDATE pending_changes SET status = 'expired', updated_at = ? WHERE change_id = ?",
-                        (datetime.now(timezone.utc).isoformat(), change_id),
+                        "UPDATE pending_changes SET status = 'expired', revision = revision + 1 WHERE change_id = ?",
+                        (change_id,),
                     )
                     conn.commit()
                     logger.warning("Pending-запрос %s истёк (TTL)", change_id)
@@ -230,7 +229,14 @@ class PendingManager:
                 )
                 return False
 
-            success = self._apply_change(change, conn=conn)
+            conn.execute("SAVEPOINT apply_change")
+            success, error_msg = self._apply_change(change, conn=conn)
+            if success:
+                conn.execute("RELEASE SAVEPOINT apply_change")
+            else:
+                # Откатываем частичные мутации БД при сбое применения изменения.
+                conn.execute("ROLLBACK TO SAVEPOINT apply_change")
+                conn.execute("RELEASE SAVEPOINT apply_change")
 
             now = datetime.now(timezone.utc).isoformat()
             content_hash = hashlib.sha256(
@@ -263,6 +269,17 @@ class PendingManager:
                     WHERE change_id = ?
                     """,
                     (now, confirmed_by, content_hash, change_id),
+                )
+                # Записываем result для failed статуса, чтобы тесты и CLI могли его прочитать.
+                # Используем ошибку из _apply_change, если она есть.
+                self._save_result(
+                    change_id,
+                    {
+                        "applied_at": now,
+                        "status": "failed",
+                        "error": error_msg or "Применение не удалось (см. логи)",
+                    },
+                    conn=conn,
                 )
                 logger.error("Pending-запрос %s не применён (ошибка)", change_id)
             conn.commit()
@@ -314,11 +331,13 @@ class PendingManager:
 
     # ---- Применение конкретных действий ----
 
-    def _apply_change(self, change: dict, conn: sqlite3.Connection | None = None) -> bool:
+    def _apply_change(self, change: dict, conn: sqlite3.Connection | None = None) -> tuple[bool, str | None]:
         """Применяет подтверждённое изменение в зависимости от действия.
 
         Выполняется в переданном соединении (или собственном) без отдельного
         коммита, чтобы подтверждение оставалось атомарной транзакцией.
+
+        Возвращает кортеж (success, error_message).
         """
         c = conn or self.state.connect()
         own = conn is None
@@ -377,13 +396,13 @@ class PendingManager:
                 self._apply_merge_notes(keep_id, drop_id, c)
             elif action == "reject_proposal":
                 proposal_id = parameters["proposal_id"]
-                if not self.state.update_proposal(proposal_id, status="rejected"):
+                if not self.state.update_proposal(proposal_id, conn=c, status="rejected"):
                     return self._apply_failed(
                         change, c, own, f"Предложение {proposal_id} не найдено"
                     )
             else:
                 logger.error("Неизвестное действие: %s", action)
-                return False
+                return False, "Неизвестное действие"
 
         except Exception as exc:  # noqa: BLE001
             logger.error("Ошибка применения изменения %s: %s", change["change_id"], exc)
@@ -395,7 +414,7 @@ class PendingManager:
             self._save_result(change["change_id"], result, conn=c)
             if own:
                 c.rollback()
-            return False
+            return False, str(exc)
 
         result = {
             "applied_at": datetime.now(timezone.utc).isoformat(),
@@ -404,7 +423,7 @@ class PendingManager:
         self._save_result(change["change_id"], result, conn=c)
         if own:
             c.commit()
-        return True
+        return True, None
 
     def _apply_merge_notes(
         self, keep_note_id: str, drop_note_id: str, conn: sqlite3.Connection
@@ -421,7 +440,7 @@ class PendingManager:
         c: sqlite3.Connection,
         own: bool,
         error: str,
-    ) -> bool:
+    ) -> tuple[bool, str]:
         """Фиксирует неуспешное применение: пишет result со статусом failed и возвращает False.
 
         Вызывается, когда метод StateManager вернул «пустой» результат
@@ -437,7 +456,7 @@ class PendingManager:
         if own:
             c.rollback()
         logger.error("Pending-запрос %s не применён: %s", change["change_id"], error)
-        return False
+        return False, error
 
     def _save_result(
         self, change_id: str, result: dict, conn: sqlite3.Connection | None = None

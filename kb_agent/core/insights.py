@@ -44,21 +44,29 @@ class InsightsEngine:
         self.config = config
         self.state = state
 
-    def get_insights(self, limit: int = 5) -> InsightsResponse:
+    def get_insights(self, limit: int = 5, *, include_private: bool = True) -> InsightsResponse:
         """Возвращает инсайты: повторяющиеся темы, пробелы, связи."""
         insights: list[Insight] = []
-        insights.extend(self._find_repeating_themes())
-        insights.extend(self._find_gaps())
-        insights.extend(self._find_contradictions())
-        insights.extend(self._find_existing_links())
+        insights.extend(self._find_repeating_themes(include_private=include_private))
+        insights.extend(self._find_gaps(include_private=include_private))
+        insights.extend(self._find_contradictions(include_private=include_private))
+        insights.extend(self._find_existing_links(include_private=include_private))
         return InsightsResponse(insights=insights[:limit])
 
     # ---- Вспомогательное ----
 
-    def _tag_index(self) -> dict[str, list[str]]:
-        """tag -> список note_id."""
+    def _tag_index(self, *, include_private: bool = True) -> dict[str, list[str]]:
+        """tag -> список note_id (без архивных и, опционально, приватных)."""
         conn = self.state.connect()
-        rows = conn.execute("SELECT note_id, tags FROM notes_fts").fetchall()
+        priv_clause = "" if include_private else "AND COALESCE(n.is_private, 0) = 0"
+        rows = conn.execute(
+            f"""
+            SELECT f.note_id, f.tags
+            FROM notes_fts f
+            LEFT JOIN notes n ON n.note_id = f.note_id
+            WHERE COALESCE(n.is_archived, 0) = 0 {priv_clause}
+            """
+        ).fetchall()
         index: dict[str, list[str]] = {}
         for row in rows:
             for tag in (row["tags"] or "").split(","):
@@ -85,10 +93,14 @@ class InsightsEngine:
 
     # ---- Типы инсайтов ----
 
-    def _find_repeating_themes(self, max_insights: int = 10) -> list[Insight]:
+    def _find_repeating_themes(
+        self, max_insights: int = 10, *, include_private: bool = True
+    ) -> list[Insight]:
         """Находит теги, которые встречаются в нескольких заметках."""
         insights: list[Insight] = []
-        for tag, note_ids in sorted(self._tag_index().items(), key=lambda kv: -len(kv[1])):
+        for tag, note_ids in sorted(
+            self._tag_index(include_private=include_private).items(), key=lambda kv: -len(kv[1])
+        ):
             if len(note_ids) < 2:
                 # Список отсортирован по убыванию: дальше только одиночные теги
                 break
@@ -105,22 +117,15 @@ class InsightsEngine:
                 break
         return insights
 
-    def _find_gaps(self) -> list[Insight]:
-        """Темы из профиля, по которым в базе ещё нет материалов."""
+    def _find_gaps(self, *, include_private: bool = True) -> list[Insight]:
+        """Темы из профиля, по которым в базе ещё нет материалов (через FTS5 count без загрузки всей БД)."""
         topics = self._profile_topics()
         if not topics:
             return []
 
-        conn = self.state.connect()
-        rows = conn.execute("SELECT title, tags, topic, content FROM notes_fts").fetchall()
-        haystack = " ".join(
-            " ".join(str(row[key] or "") for key in ("title", "tags", "topic", "content"))
-            for row in rows
-        ).lower()
-
         insights: list[Insight] = []
         for topic in topics:
-            if topic.lower() in haystack:
+            if self.state.count(topic, include_archived=False, include_private=include_private) > 0:
                 continue
             insights.append(
                 Insight(
@@ -133,7 +138,7 @@ class InsightsEngine:
             )
         return insights
 
-    def _find_contradictions(self) -> list[Insight]:
+    def _find_contradictions(self, *, include_private: bool = True) -> list[Insight]:
         """Противоречия из note_links (заполняет kb-agent detect-contradictions)."""
         conn = self.state.connect()
         rows = conn.execute(
@@ -162,7 +167,7 @@ class InsightsEngine:
             for row in rows
         ]
 
-    def _find_existing_links(self) -> list[Insight]:
+    def _find_existing_links(self, *, include_private: bool = True) -> list[Insight]:
         """Находит существующие связи между заметками в note_links."""
         insights: list[Insight] = []
         conn = self.state.connect()

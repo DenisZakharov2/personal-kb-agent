@@ -76,8 +76,13 @@ def main() -> int:
             print("Источников в базе нет — нечего синхронизировать.")
             return 0
 
+        env_managed_types = {"telegram", "youtube"}
         to_disable = [
-            row for row in rows if row.get("enabled") and row.get("source_id") not in configured
+            row
+            for row in rows
+            if row.get("enabled")
+            and row.get("source_type") in env_managed_types
+            and row.get("source_id") not in configured
         ]
         if not to_disable:
             print(f"Источники в актуальном состоянии ({len(configured)} в конфигурации).")

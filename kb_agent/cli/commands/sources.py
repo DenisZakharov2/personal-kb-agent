@@ -249,7 +249,7 @@ def _toggle_source(source_id: str, enabled: bool, json_output: bool) -> None:
 
         registry.set_enabled(source_id, enabled)
         result = {
-            "action": "enable_source",
+            "action": "enable_source" if enabled else "disable_source",
             "source_id": source_id,
             "enabled": enabled,
             "status": "saved",

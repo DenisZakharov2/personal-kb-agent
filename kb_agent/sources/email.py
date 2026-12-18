@@ -18,20 +18,38 @@ from kb_agent.utils.logger import setup_logger
 logger = setup_logger("kb_agent.sources.email")
 
 
+def _decode_payload(payload: bytes, charset: str | None) -> str:
+    try:
+        return str(payload.decode(charset or "utf-8", errors="replace")).strip()
+    except LookupError:
+        return str(payload.decode("utf-8", errors="replace")).strip()
+
+
 def _email_body(message: Any) -> str:
-    """Текст письма: text/plain часть или весь payload."""
+    """Текст письма: text/plain часть, fallback на очищенный text/html (без вложений)."""
+    from bs4 import BeautifulSoup
+
     if message.is_multipart():
+        html_fallback = ""
         for part in message.walk():
-            if part.get_content_type() == "text/plain":
-                payload = part.get_payload(decode=True)
-                if payload:
-                    charset = part.get_content_charset() or "utf-8"
-                    return str(payload.decode(charset, errors="replace")).strip()
-        return ""
+            if part.get_content_disposition() == "attachment":
+                continue
+            ctype = part.get_content_type()
+            payload = part.get_payload(decode=True)
+            if not payload:
+                continue
+            if ctype == "text/plain":
+                return _decode_payload(payload, part.get_content_charset())
+            if ctype == "text/html" and not html_fallback:
+                raw_html = _decode_payload(payload, part.get_content_charset())
+                html_fallback = BeautifulSoup(raw_html, "html.parser").get_text("\n", strip=True)
+        return html_fallback
     payload = message.get_payload(decode=True)
     if payload:
-        charset = message.get_content_charset() or "utf-8"
-        return str(payload.decode(charset, errors="replace")).strip()
+        text = _decode_payload(payload, message.get_content_charset())
+        if message.get_content_type() == "text/html":
+            return BeautifulSoup(text, "html.parser").get_text("\n", strip=True)
+        return text
     return str(message.get_payload() or "").strip()
 
 
@@ -59,21 +77,41 @@ def collect_email_source(
             "skipped": 0,
             "error": "IMAP не настроен: задайте KB_EMAIL_IMAP_HOST/USER/PASSWORD",
         }
-    folder = mailbox or "INBOX"
-    factory = imap_factory or (lambda h: imaplib.IMAP4_SSL(h))
+    folder = (mailbox or "INBOX").strip()
+    if any(ch in folder for ch in ("\r", "\n", "\x00")):
+        return {
+            "source": "email",
+            "new": 0,
+            "skipped": 0,
+            "error": "Недопустимые управляющие символы в имени IMAP-папки",
+        }
+    quoted_folder = f'"{folder.replace(chr(34), chr(92) + chr(34))}"' if " " in folder else folder
+    factory = imap_factory or (lambda h: imaplib.IMAP4_SSL(h, timeout=30))
     new_count = 0
     skipped_count = 0
     client = None
     try:
         client = factory(host)
         client.login(user, password)
-        client.select(folder, readonly=True)
-        _status, data = client.search(None, "ALL")
+        sel_status, _ = client.select(quoted_folder, readonly=True)
+        if sel_status != "OK":
+            raise RuntimeError(f"IMAP select failed for {folder}: {sel_status}")
+        use_uid = callable(getattr(client, "uid", None))
+        search_status, data = (
+            client.uid("SEARCH", "", "ALL") if use_uid else client.search(None, "ALL")
+        )
+        if search_status != "OK":
+            raise RuntimeError(f"IMAP search failed: {search_status}")
         all_ids = data[0].split() if data and data[0] else []
         ids = all_ids[-limit:] if limit and limit > 0 else []
         for uid in reversed(ids):
-            uid_text = uid.decode("utf-8", errors="replace")
-            _status, fetched = client.fetch(uid, "(RFC822)")
+            uid_text = uid.decode("utf-8", errors="replace") if isinstance(uid, bytes) else str(uid)
+            fetch_status, fetched = (
+                client.uid("fetch", uid, "(RFC822)") if use_uid else client.fetch(uid, "(RFC822)")
+            )
+            if fetch_status != "OK":
+                skipped_count += 1
+                continue
             raw_bytes = b""
             for item in fetched or []:
                 if isinstance(item, tuple) and len(item) > 1 and isinstance(item[1], bytes):

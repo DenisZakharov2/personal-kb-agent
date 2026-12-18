@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -38,7 +39,7 @@ def _validate_youtube_url(url: str) -> str:
     host = (parsed.hostname or "").lower()
     if host not in ALLOWED_YT_HOSTS and not host.endswith(".youtube.com"):
         raise ValueError(f"Недопустимый хост YouTube: {host}")
-    return url
+    return url.strip()
 
 
 def _ensure_yt_dlp() -> None:
@@ -68,6 +69,7 @@ def _fetch_channel_videos(channel_url: str, max_videos: int | None = None) -> li
         "!is_short & duration > 60",
         "--playlist-end",
         str(playlist_end),
+        "--",
         channel_url.rstrip("/") + "/videos",
     ]
     try:
@@ -147,6 +149,13 @@ def _download_subs(
     (``--write-auto-subs``), когда у автора нет собственных дорожек.
     Возвращает отформатированную транскрипцию или None.
     """
+    if not re.fullmatch(r"[A-Za-z0-9_-]{6,32}", video_id):
+        logger.warning("Недопустимый video_id: %s", video_id)
+        return None
+    if not re.fullmatch(r"[A-Za-z0-9_-]{2,16}", lang):
+        logger.warning("Недопустимый код языка субтитров: %s", lang)
+        return None
+    safe_video_url = _validate_youtube_url(video_url)
     out_tmpl = str(tmp / "%(id)s")
     kind = "авто" if write_auto else "ручные"
     cmd = [
@@ -159,7 +168,8 @@ def _download_subs(
         "json3",
         "--output",
         out_tmpl,
-        video_url,
+        "--",
+        safe_video_url,
     ]
     try:
         result = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=120)
@@ -241,7 +251,7 @@ def collect_youtube_source(
     """
     langs = [l.strip() for l in sub_langs.split(",") if l.strip()] or DEFAULT_SUB_LANGS
     # Валидация URL перед передачей в yt-dlp subprocess (P0 security).
-    _validate_youtube_url(channel_url)
+    channel_url = _validate_youtube_url(channel_url)
     _ensure_yt_dlp()
     return _collect_one_channel(state, channel_url, langs, months, limit, source_id=source_id)
 
@@ -269,16 +279,19 @@ def _collect_one_channel(
     skipped_for_channel = 0
     subs_for_channel = 0
 
-    # Применяем limit на ранней стадии — не скачиваем лишнее
-    videos_to_process = videos[:limit] if limit and limit > 0 else videos
-
-    for v in videos_to_process:
+    for v in videos:
+        if limit and limit > 0 and new_for_channel >= limit:
+            break
         vid = v.get("id", "")
-        if not vid:
+        if not vid or not re.fullmatch(r"[A-Za-z0-9_-]{6,32}", str(vid)):
             continue
 
         external_id = f"yt_{vid}"
-        canonical_url = v.get("webpage_url", f"https://youtube.com/watch?v={vid}")
+        raw_canonical = v.get("webpage_url") or f"https://youtube.com/watch?v={vid}"
+        try:
+            canonical_url = _validate_youtube_url(str(raw_canonical))
+        except ValueError:
+            canonical_url = f"https://youtube.com/watch?v={vid}"
         title = v.get("title", "Без названия") or "Без названия"
         raw_text = v.get("description", "") or ""
 

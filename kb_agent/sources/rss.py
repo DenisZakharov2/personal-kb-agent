@@ -10,9 +10,12 @@ import hashlib
 from datetime import datetime, timezone
 
 import feedparser  # type: ignore[import-untyped]
+import httpx
+from bs4 import BeautifulSoup
 
 from kb_agent.storage.state import StateManager
 from kb_agent.utils.logger import setup_logger
+from kb_agent.utils.net_security import UnsafeURLError, safe_fetch_bytes
 
 logger = setup_logger("kb_agent.sources.rss")
 
@@ -44,8 +47,13 @@ def collect_rss_source(
     limit — максимум новых элементов за запуск.
     """
     try:
-        parsed = feedparser.parse(feed_url)
-    except Exception as exc:  # noqa: BLE001
+        raw_feed, _final_url, _enc = safe_fetch_bytes(
+            feed_url,
+            timeout=30.0,
+            headers={"User-Agent": "personal-kb-agent/0.3 (+https://github.com/DenisZakharov2/personal-kb-agent)"},
+        )
+        parsed = feedparser.parse(raw_feed)
+    except (httpx.HTTPError, UnsafeURLError, Exception) as exc:  # noqa: BLE001
         logger.error("Ошибка парсинга RSS %s: %s", feed_url, exc)
         return {"source": "rss", "new": 0, "skipped": 0, "error": str(exc)}
 
@@ -70,12 +78,15 @@ def collect_rss_source(
 
         canonical_url = entry.get("link", "")
         title = entry.get("title", "") or "Без названия"
-        raw_text = (
-            entry.get("summary")
-            or entry.get("description")
-            or entry.get("content", [{}])[0].get("value", "")
-            or ""
+        content_items = entry.get("content") or []
+        content_val = (
+            content_items[0].get("value", "")
+            if isinstance(content_items, list) and content_items and isinstance(content_items[0], dict)
+            else ""
         )
+        summary_val = entry.get("summary") or entry.get("description") or ""
+        raw_html = content_val if len(str(content_val)) > len(str(summary_val)) else summary_val
+        raw_text = BeautifulSoup(str(raw_html or ""), "html.parser").get_text("\n", strip=True)
         published_at = _parse_published(entry)
 
         raw_hash = hashlib.sha256((title + raw_text + canonical_url).encode("utf-8")).hexdigest()

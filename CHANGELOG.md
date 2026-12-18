@@ -5,6 +5,42 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект следует [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.4.0] - 2026-12-18
+
+### Безопасность (Security)
+- **SSRF-защита:** добавлен `kb_agent.utils.net_security` (`safe_fetch_bytes`, `validate_public_url`) с проверкой DNS, `ipaddress.is_global`, ручной проверкой каждого редиректа и лимитом 10 МБ для `web`, `rss` источников
+- **Symlink escape:** `local_files.py` запрещает выход за корень через симлинки (`resolve().is_relative_to()`), лимит 20 МБ на файл
+- **Privacy bypass:** `is_local_provider` теперь проверяет реальный хост `base_url` через `ipaddress.is_loopback`, закрыт обход `KB_LOCAL_PROCESSING_MODE`
+- **Redactor:** расширен для современных токенов (`sk-proj-`, `sk-ant-`, `sk-or-v1-`, `AKIA`, `AIza`, Telegram bot tokens, PEM-ключи)
+- **WebUI:** `TrustedHostMiddleware` (loopback only), Bearer-токен `KB_WEBUI_TOKEN` для non-loopback, security headers (CSP, X-Frame-Options, X-Content-Type-Options), URL-кодирование `note_id`
+- **Secrets в конфиге:** все credential-поля переведены на `pydantic.SecretStr` (скрыты в `repr`/`model_dump`)
+- **Path traversal:** защита `get_prompt_path`, `vault.py`, `self_improvement.py` через `resolved.is_relative_to(base.resolve())`
+
+### Исправления (Bug Fixes)
+- **MCP:** `kb_get_note` возвращает корректный `tuple` вместо `list`, зарегистрирован `kb_reject_proposal` в `_LIST_TOOLS`
+- **Приватность:** закрыты 6 утечек `is_private=1` через `kb_get_entity`, `kb_graph_neighbors`, `kb_export_graph`, `kb_get_insights`, `kb_digest`, `kb_moc`, `kb_propose_merge`
+- **SQLite:** `pending_changes` — SAVEPOINT для атомарного отката при ошибке `_apply_change`, исправлен crash `no such column: updated_at` при просроченных заявках
+- **FTS5:** `rebuild_fts(None)` перестраивает из `notes` вместо очищенного `notes_fts`
+- **LLM Client:** `PromptScanner` не санитизирует `system`-промпты, сохраняет регистр, добавляет `topics_hint` всегда, Circuit Breaker half-open recovery
+- **E5 Embeddings:** добавлены обязательные префиксы `"query: "` / `"passage: "` для `intfloat/multilingual-e5-small`
+- **CoreImporter:** импортированные файлы помечаются `state='processed'`
+- **Pending-очередь:** `_apply_failed` сохраняет конкретную ошибку в `result`, тесты и CLI читают причину
+- **YouTube:** валидация `video_id` (`^[A-Za-z0-9_-]{6,32}$`), `lang` (`^[A-Za-z0-9_-]{2,16}$`), `--` перед URL в `yt-dlp`
+- **Email:** IMAP UID вместо sequence numbers, `timeout=30`, защита от CRLF-инъекции в имени папки
+- **RSS:** сбор через `safe_fetch_bytes` (SSRF-safe), мокируемая в тестах
+- **Mypy baseline:** 0 ошибок (исправлены `email.py`, `mcp_server.py` типы)
+
+### Документация и DX
+- Добавлен `AGENTS.md` с картой архитектуры, командами проверки и инвариантами безопасности
+- Синхронизированы `.cursorrules` и `SKILL.md` с реальным списком MCP-инструментов и 3-уровневой моделью прав
+- Синхронизированы промпты `config/prompts/` ↔ `kb_agent/resources/prompts/` (суммаризация, дайджест, ответ с источниками)
+
+### CI/CD
+- `sync_sources_with_env.py` ограничен типами `telegram`/`youtube`
+- `find_previous_state_run.sh` фильтрует `conclusion == "success"` и `expired == false`
+- `collect.yml`: `PRAGMA wal_checkpoint(TRUNCATE)` перед `tar` для консистентного бэкапа
+- `check_mypy_baseline.py` игнорирует комментарии в baseline файле
+
 ## [0.3.0] - 2026-12-09
 
 ### Добавлено
