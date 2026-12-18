@@ -1,15 +1,15 @@
 # Правила для Cursor (kb-agent)
 
 Вы работаете с локальной базой знаний (Второй мозг / personal-kb-agent). Для доступа к заметкам используйте
-MCP-сервер kb-agent.
+MCP-сервер `kb-agent`, а при изменении кода соблюдайте инварианты из `AGENTS.md`.
 
 ## Доступные инструменты (через MCP)
-- `kb_search` — поиск по заметкам (FTS5)
-- `kb_get_note` — чтение содержимого заметки по ID
-- `kb_get_insights` — инсайты и связи между заметками
+- **Read-only:** `kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`, `kb_recall`, `kb_semantic_search`, `kb_hybrid_search`, `kb_ask_with_sources`, `kb_get_entity`, `kb_graph_neighbors`, `kb_metrics`
+- **Прямая запись в память / генерация в vault:** `kb_remember`, `kb_forget`, `kb_summarize_session`, `kb_detect_contradictions`, `kb_digest`, `kb_moc`, `kb_export_graph`
+- **Pending-запись (только после `kb-agent confirm <change_id>`):** `kb_add_source`, `kb_remove_source`, `kb_enable_source`, `kb_update_profile`, `kb_revert_prompt`, `kb_reject_proposal`, `kb_propose_merge`
 
 ## Как запустить MCP-сервер
-```
+```bash
 kb-agent mcp-serve
 ```
 
@@ -20,16 +20,16 @@ kb-agent mcp-serve
 - `kb-agent update check` — поиск дублей
 - `kb-agent interview init` — вводное интервью
 - `kb-agent process run` — запуск конвейера наполнения
+- `kb-agent webui` — опциональный локальный read-only веб-интерфейс (`127.0.0.1`)
 
 ## Расположение файлов
 - Конфиг источников: `data/sources.yaml` (шаблон — `config/sources.example.yaml`)
 - Профиль: `data/user_profile.yaml` (шаблон — `config/user_profile.example.yaml`)
-- База данных: `data/state.db` (SQLite)
+- База данных: `data/state.db` (SQLite WAL)
 - Vault: путь из `KB_VAULT_PATH` (по умолчанию `data/vault/`)
-- Системный промпт: `config/prompts/agent_prompt.md`
+- Системные промпты: `config/prompts/` (синхронизируются с `kb_agent/resources/prompts/`)
 
 ## Ограничения
-- Read-only инструменты MCP (`kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`) работают сразу
-- Write-инструменты MCP создают pending-запрос: применяются только после `kb-agent confirm <change_id>`
-- Изменение источников требует подтверждения человека
-- Не используйте веб-интерфейс, его нет
+- Изменение источников, профиля, промптов, отклонение предложений и слияние заметок применяются только после подтверждения человеком через `kb-agent confirm <change_id>`
+- Приватные заметки и источники исключены из MCP-ответов по умолчанию
+- Опциональный Web UI работает в режиме read-only; при привязке к не-loopback адресу требуется `KB_WEBUI_TOKEN`
