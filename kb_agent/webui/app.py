@@ -7,8 +7,8 @@
 
 from __future__ import annotations
 
-import html
 import hmac
+import html
 import os
 from typing import Any
 from urllib.parse import quote
@@ -32,8 +32,8 @@ def create_app(config: AppConfig | None = None, state: StateManager | None = Non
         raise RuntimeError(
             "Web UI недоступен: установите extra webui (pip install '.[webui]')"
         ) from exc
-    from kb_agent.core.metrics import get_metrics
     from kb_agent.config import load_config
+    from kb_agent.core.metrics import get_metrics
 
     app = FastAPI(title="kb-agent Web UI")
     cfg_init = config or load_config()

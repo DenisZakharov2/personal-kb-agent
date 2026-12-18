@@ -1,0 +1,241 @@
+From 5b7afddf31e0f0116e6e9033bee813ac8d0a45bd Mon Sep 17 00:00:00 2001
+From: Code Review Bot <review@personal-kb-agent.local>
+Date: Fri, 18 Dec 2026 06:01:03 +0000
+Subject: [PATCH] docs(agents): add AGENTS.md and sync .cursorrules and
+ SKILL.md with actual MCP tools and WebUI
+
+---
+ .cursorrules | 22 +++++++--------
+ AGENTS.md    | 37 ++++++++++++++++++++++++++
+ SKILL.md     | 75 ++++++++++++++++++++--------------------------------
+ 3 files changed, 77 insertions(+), 57 deletions(-)
+ create mode 100644 AGENTS.md
+
+diff --git a/.cursorrules b/.cursorrules
+index fd82601..b1d83c8 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -1,15 +1,15 @@
+ # Правила для Cursor (kb-agent)
+ 
+ Вы работаете с локальной базой знаний (Второй мозг / personal-kb-agent). Для доступа к заметкам используйте
+-MCP-сервер kb-agent.
++MCP-сервер `kb-agent`, а при изменении кода соблюдайте инварианты из `AGENTS.md`.
+ 
+ ## Доступные инструменты (через MCP)
+-- `kb_search` — поиск по заметкам (FTS5)
+-- `kb_get_note` — чтение содержимого заметки по ID
+-- `kb_get_insights` — инсайты и связи между заметками
++- **Read-only:** `kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`, `kb_recall`, `kb_semantic_search`, `kb_hybrid_search`, `kb_ask_with_sources`, `kb_get_entity`, `kb_graph_neighbors`, `kb_metrics`
++- **Прямая запись в память / генерация в vault:** `kb_remember`, `kb_forget`, `kb_summarize_session`, `kb_detect_contradictions`, `kb_digest`, `kb_moc`, `kb_export_graph`
++- **Pending-запись (только после `kb-agent confirm <change_id>`):** `kb_add_source`, `kb_remove_source`, `kb_enable_source`, `kb_update_profile`, `kb_revert_prompt`, `kb_reject_proposal`, `kb_propose_merge`
+ 
+ ## Как запустить MCP-сервер
+-```
++```bash
+ kb-agent mcp-serve
+ ```
+ 
+@@ -20,16 +20,16 @@ kb-agent mcp-serve
+ - `kb-agent update check` — поиск дублей
+ - `kb-agent interview init` — вводное интервью
+ - `kb-agent process run` — запуск конвейера наполнения
++- `kb-agent webui` — опциональный локальный read-only веб-интерфейс (`127.0.0.1`)
+ 
+ ## Расположение файлов
+ - Конфиг источников: `data/sources.yaml` (шаблон — `config/sources.example.yaml`)
+ - Профиль: `data/user_profile.yaml` (шаблон — `config/user_profile.example.yaml`)
+-- База данных: `data/state.db` (SQLite)
++- База данных: `data/state.db` (SQLite WAL)
+ - Vault: путь из `KB_VAULT_PATH` (по умолчанию `data/vault/`)
+-- Системный промпт: `config/prompts/agent_prompt.md`
++- Системные промпты: `config/prompts/` (синхронизируются с `kb_agent/resources/prompts/`)
+ 
+ ## Ограничения
+-- Read-only инструменты MCP (`kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`) работают сразу
+-- Write-инструменты MCP создают pending-запрос: применяются только после `kb-agent confirm <change_id>`
+-- Изменение источников требует подтверждения человека
+-- Не используйте веб-интерфейс, его нет
++- Изменение источников, профиля, промптов, отклонение предложений и слияние заметок применяются только после подтверждения человеком через `kb-agent confirm <change_id>`
++- Приватные заметки и источники исключены из MCP-ответов по умолчанию
++- Опциональный Web UI работает в режиме read-only; при привязке к не-loopback адресу требуется `KB_WEBUI_TOKEN`
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..e633622
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,37 @@
++# AGENTS.md — Инструкция для ИИ-агентов разработки
++
++Этот файл описывает архитектуру, обязательные инварианты и команды проверки для AI-агентов (Claude Code, Cursor, Codex и др.), вносящих изменения в репозиторий `personal-kb-agent`.
++
++## Карта архитектуры
++- `kb_agent/sources/` — коллекторы источников (`telegram`, `youtube`, `rss`, `local_files`, `web`, `email`, `pocket`) и `registry.py`.
++- `kb_agent/processing/` — `llm_client.py` (вызов LLM, circuit breaker, retry, JSON extraction), `privacy.py` (маскировка PII, приватные теги/источники, `is_local_provider`), `language.py`.
++- `kb_agent/storage/` — `state.py` (SQLite WAL + FTS5 + миграции схемы), `vault.py` (Markdown-заметки с YAML frontmatter, атомарная запись), `pending.py` (pending-подтверждения с `BEGIN IMMEDIATE` и `SAVEPOINT`), `embeddings.py`/`graph.py`.
++- `kb_agent/core/` — `pipeline.py`, `embeddings.py` (E5-префиксы `query:` / `passage:`), `search.py`, `digest.py`, `insights.py`, `graph.py`, `import_core.py`, `self_improvement.py`.
++- `kb_agent/agents/mcp_server.py` — MCP-сервер (stdio JSON-RPC), кэш ML-моделей (`_Runtime`), rate limiter и 3-уровневая модель прав.
++- `kb_agent/cli/` — Typer CLI (`kb-agent ...`).
++- `kb_agent/webui/app.py` — опциональный read-only Web UI (`kb-agent webui`).
++- `kb_agent/utils/` — `net_security.py` (SSRF-защита), `prompt_security.py` (PromptScanner), `logger.py` (SecretFilter), `frontmatter.py`, `stemmer.py`.
++- `config/prompts/` и `kb_agent/resources/prompts/` — зеркалируемые промпты (должны быть идентичны байт-в-байт).
++
++## Обязательные команды проверки
++Перед завершением любых изменений запустите:
++```bash
++pytest -q
++ruff check .
++python scripts/check_mypy_baseline.py
++python scripts/check_prompts_sync.py
++```
++
++## Ненарушимые инварианты безопасности и архитектуры
++1. **SSRF-защита:** Любые внешние HTTP-запросы к пользовательским URL (`web`, `rss` и новые источники) должны идти через `kb_agent/utils/net_security.py` (`safe_fetch_bytes` / `validate_public_url`) с проверкой каждого редиректа и лимитом размера ответа.
++2. **Приватность по умолчанию (`include_private=False`):** Все MCP-инструменты, граф, инсайты, дайджесты и MOC обязаны исключать приватные заметки и приватные источники (`llm.is_source_excluded(...)`), если пользователь явно не разрешил обратное в локальном CLI.
++3. **Не санитизировать `system`-промпты:** `PromptScanner` применяется только к недоверенным данным (`user`-контент, сырые тексты, содержимое заметок). Сообщения с `role == "system"` никогда не проходят через `PromptScanner`.
++4. **Оборачивание заметок для LLM:** Содержимое заметок, передаваемое в LLM или возвращаемое через MCP (`kb_get_note`), считается недоверенными данными (`<untrusted_note>...</untrusted_note>`).
++5. **Безопасность провайдеров:** `is_local_provider(provider, base_url)` проверяет реальный хост `base_url` через `ipaddress.is_loopback`, а не только имя провайдера.
++6. **Транзакции SQLite:** Многошаговые изменения состояния (`PendingManager.confirm_change`, активация версий промптов) выполняются в `BEGIN IMMEDIATE` с `SAVEPOINT` для атомарного отката. Бэкап SQLite выполняется только через `sqlite3.Connection.backup()` или после `PRAGMA wal_checkpoint(TRUNCATE)`.
++7. **Синхронность промптов:** При правке любого файла в `config/prompts/` обязательно обновите копию в `kb_agent/resources/prompts/` и проверьте `python scripts/check_prompts_sync.py`.
++8. **3-уровневая модель MCP-инструментов:**
++   - *Read-only* (доступны сразу): `kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`, `kb_recall`, `kb_semantic_search`, `kb_hybrid_search`, `kb_ask_with_sources`, `kb_get_entity`, `kb_graph_neighbors`, `kb_metrics`.
++   - *Direct write / vault generation* (пишут в память/граф/vault без `confirm`, но с rate limit и проверкой приватности): `kb_remember`, `kb_forget`, `kb_summarize_session`, `kb_detect_contradictions`, `kb_digest`, `kb_moc`, `kb_export_graph`.
++   - *Human-confirmed pending writes* (создают `pending_changes`, применяются только человеком через `kb-agent confirm <id>`): `kb_add_source`, `kb_remove_source`, `kb_enable_source`, `kb_update_profile`, `kb_revert_prompt`, `kb_reject_proposal`, `kb_propose_merge`.
++9. **Безопасность путей:** При чтении локальных файлов запрещены symlink-выходы за корень (`is_relative_to`), а при записи в vault и config — только атомарная запись (`mkstemp` + `fsync` + `os.replace`) внутри разрешённых директорий.
+diff --git a/SKILL.md b/SKILL.md
+index 6be821d..838262a 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -1,30 +1,30 @@
+ ---
+ name: kb-agent
+-description: "Локальный ИИ-агент для базы знаний в Obsidian. Собирает материалы из Telegram, YouTube, RSS-фидов и локальных папок, суммаризирует через LLM, предоставляет поиск через FTS5, долговременную память и MCP-доступ."
++description: "Локальный ИИ-агент для базы знаний в Obsidian. Собирает материалы из Telegram, YouTube, RSS, веб-страниц, email, Pocket и локальных папок, суммаризирует через LLM, предоставляет поиск (FTS5/semantic/hybrid), граф знаний, долговременную память и MCP-доступ."
+ version: "0.3.0"
+ ---
+ 
+-# Навык kb-agent для внешних ИИ-агентов (Этап 4)
++# Навык kb-agent для внешних ИИ-агентов
+ 
+ Этот файл позволяет Hermes, Claude Code, OpenClaw, Kimi Claw и другим агентам
+-подключаться к базе знаний ТГК через MCP-сервер kb-agent.
++подключаться к локальной базе знаний через MCP-сервер `kb-agent`.
+ 
+ ## Описание
+-kb-agent — это локальный ИИ-агент для базы знаний в Obsidian. Он собирает материалы
+-из Telegram-каналов, YouTube, RSS-фидов и локальных папок, суммаризирует их через LLM (OpenAI, Kimi и др.),
+-сохраняет заметки с YAML frontmatter и предоставляет поиск через FTS5 и долговременную память.
++`kb-agent` — локальный ИИ-агент для базы знаний в Obsidian. Он собирает материалы
++из Telegram, YouTube, RSS-фидов, веб-страниц, email, Pocket и локальных папок, суммаризирует их через LLM,
++сохраняет заметки с YAML frontmatter и предоставляет поиск (FTS5, семантический, гибридный), граф знаний и долговременную память.
+ 
+ ## Доступ через MCP
+ MCP-сервер запускается командой:
+-```
++```bash
+ kb-agent mcp-serve
+ ```
+ 
+ ## Доступные инструменты
+ 
+-### Read-only (доступны сразу)
++### 1. Read-only (доступны сразу)
+ 
+-**Инструменты чтения:** `kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`, `kb_recall`, `kb_semantic_search`, `kb_hybrid_search`, `kb_ask_with_sources`, `kb_digest`, `kb_moc`, `kb_get_entity`, `kb_graph_neighbors`, `kb_metrics`.
++`kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`, `kb_recall`, `kb_semantic_search`, `kb_hybrid_search`, `kb_ask_with_sources`, `kb_get_entity`, `kb_graph_neighbors`, `kb_metrics`.
+ 
+ #### kb_search
+ Поиск по заметкам базы знаний через FTS5 с пагинацией.
+@@ -33,59 +33,42 @@ kb-agent mcp-serve
+ - `limit` (целое, 1-20, по умолчанию 5) — максимум результатов на страницу
+ - `cursor` (целое, по умолчанию 0) — смещение для пагинации
+ 
+-Пример:
+-```json
+-{"query": "ИИ и автоматизация", "limit": 5, "cursor": 0}
+-```
+-
+ #### kb_get_note
+-Получение содержимого заметки по её ID.
++Получение содержимого заметки по её ID (содержимое обёрнуто в `<untrusted_note>`).
+ Параметры:
+ - `note_id` (строка, обязательный) — идентификатор заметки
+ 
+-Пример:
+-```json
+-{"note_id": "2026-11-03T20_8f49ee32"}
+-```
++#### kb_ask_with_sources
++Ответ на вопрос по базе знаний с цитированием заметок `[[note_id|title]]`.
+ 
+ #### kb_metrics
+ Снимок метрик базы знаний (заметки, очередь, embeddings, память, feedback, LLM-латентность) — в `structuredContent`.
+-Параметры: нет
+-
+-#### kb_get_insights
+-Получение инсайтов базы знаний (связи между заметками).
+-Параметры: нет
+ 
+-#### kb_sources_status
+-Получение состояния всех источников: список, тип, URL, флаг включён/выключен, время последней проверки.
++#### kb_get_insights / kb_sources_status / kb_list_proposals / kb_get_proposal
++Инсайты базы знаний, статус источников и просмотр предложений self-improve (`proposed` / `confirmed` / `applied` / `rejected` / `failed`).
+ 
+-#### kb_list_proposals
+-Список предложений по улучшению (self-improve) с фильтром по статусу.
+-Параметры:
+-- `status` (строка, необязательный) — фильтр: proposed / confirmed / applied / rejected / failed
++### 2. Прямые write-инструменты памяти и генерации (без `confirm`, с rate limit)
+ 
+-#### kb_get_proposal
+-Детали одного предложения по улучшению по proposal_id.
+-Параметры:
+-- `proposal_id` (строка, обязательный) — идентификатор предложения
++- `kb_remember` — `content` (обязательный), `tags`, `importance` (1–5), `session_id`, `ttl_days`
++- `kb_forget` — `memory_id` (обязательный)
++- `kb_summarize_session` — `session_id` (обязательный): суммаризация фактов сессии
++- `kb_detect_contradictions` — `topic` (необязательно): поиск противоречий LLM и запись связей `contradicts`
++- `kb_digest` — генерация дайджеста за период (при сохранении пишет файл в vault)
++- `kb_moc` — генерация карты содержания (Map of Content) в vault
++- `kb_export_graph` — `format` (`json` | `obsidian`, по умолчанию `json`): экспорт графа в `vault/Graph/`
+ 
+-### Write-инструменты (требуют подтверждения человеком)
++### 3. Pending write-инструменты (требуют подтверждения человеком)
+ 
+ Каждый вызов создаёт pending-запрос и возвращает `change_id`. Изменение применяется только
+-после явного человеческого подтверждения через `kb-agent confirm <change_id>`.
++после явного подтверждения человеком через `kb-agent confirm <change_id>`:
+ 
+-- `kb_add_source` — `source_type` (`telegram` | `youtube` | `rss` | `local_files`), `channel`/`url`/`path`, `enabled`
++- `kb_add_source` — `source_type` (`telegram` | `youtube` | `rss` | `local_files` | `web` | `email` | `pocket`), `channel`/`url`/`path`, `enabled`
+ - `kb_remove_source` — `source_id`
+ - `kb_enable_source` — `source_id`, `enabled`
+ - `kb_update_profile` — `updates` (объект с полями профиля)
+ - `kb_revert_prompt` — `prompt_name`, `version` (необязательно)
+ - `kb_reject_proposal` — `proposal_id`, `reason` (необязательно)
+-- `kb_remember` — `content` (строка, обязательный), `tags` (массив строк), `importance` (1–5), `session_id`, `ttl_days`
+-- `kb_forget` — `memory_id` (строка, обязательный)
+-- `kb_summarize_session` — `session_id` (строка, обязательный): суммаризация фактов сессии
+-- `kb_propose_merge` — `keep_note_id`, `drop_note_id` (обязательные), `reason`: pending-запрос слияния (применение — `kb-agent confirm`)
+-- `kb_detect_contradictions` — `topic` (необязательно): найти противоречия LLM и записать связи `contradicts`
+-- `kb_export_graph` — `format` (`json`|`obsidian`, по умолчанию json): экспорт графа в vault/Graph/
++- `kb_propose_merge` — `keep_note_id`, `drop_note_id` (обязательные), `reason`
+ 
+ ## Пример использования (Cursor / Claude Code)
+ Добавьте в `.cursor/mcp.json`:
+@@ -101,9 +84,9 @@ kb-agent mcp-serve
+ ```
+ 
+ ## Ограничения
+-- Read-only инструменты работают сразу, write-инструменты — только через pending-подтверждение
+-- Изменения профиля и источников применяются после `kb-agent confirm <change_id>` (через CLI, модель не может подтвердить изменение самостоятельно)
+-- Веб-интерфейс не используется
++- Приватные заметки и источники исключены из MCP-ответов по умолчанию
++- Критичные изменения (источники, профиль, промпты, слияние заметок, отклонение предложений) применяются только после `kb-agent confirm <change_id>`
++- Опциональный локальный Web UI (`kb-agent webui`) работает в режиме read-only (для не-loopback адресов требуется `KB_WEBUI_TOKEN`)
+ 
+ ## Репозиторий
+ https://github.com/DenisZakharov2/personal-kb-agent
+-- 
+2.39.5
+

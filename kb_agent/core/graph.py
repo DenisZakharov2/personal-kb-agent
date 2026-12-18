@@ -110,9 +110,7 @@ def graph_neighbors(
         note = state.get_note(nid)
         if note is None or note.get("is_archived"):
             return False
-        if not include_private and note.get("is_private"):
-            return False
-        return True
+        return not (not include_private and note.get("is_private"))
 
     for level in range(1, depth + 1):
         next_frontier: list[str] = []

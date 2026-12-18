@@ -37,8 +37,13 @@ def _setup_db_v9(db_path: Path) -> None:
                 canonical_url TEXT,
                 title TEXT,
                 raw_text TEXT,
-                raw_hash TEXT,
-                published_at TEXT,
+                raw_hash TEXT UNIQUE,
+                received_at TEXT NOT NULL DEFAULT (datetime('now')),
+                state TEXT NOT NULL DEFAULT 'new' CHECK (state IN ('new','processing','processed','skipped','failed')),
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT,
+                next_retry_at TEXT,
+                skipped_reason TEXT,
                 UNIQUE(source_id, external_id)
             );
             """

@@ -56,24 +56,24 @@ class TestYouTubeLimit:
         # 3 видео найдено, но limit=1
         mock_fetch_videos.return_value = [
             {
-                "id": "vid1",
+                "id": "vid001",
                 "title": "Video 1",
                 "description": "desc1",
-                "webpage_url": "https://youtube.com/watch?v=vid1",
+                "webpage_url": "https://youtube.com/watch?v=vid001",
                 "upload_date": "20260101",
             },
             {
-                "id": "vid2",
+                "id": "vid002",
                 "title": "Video 2",
                 "description": "desc2",
-                "webpage_url": "https://youtube.com/watch?v=vid2",
+                "webpage_url": "https://youtube.com/watch?v=vid002",
                 "upload_date": "20260102",
             },
             {
-                "id": "vid3",
+                "id": "vid003",
                 "title": "Video 3",
                 "description": "desc3",
-                "webpage_url": "https://youtube.com/watch?v=vid3",
+                "webpage_url": "https://youtube.com/watch?v=vid003",
                 "upload_date": "20260103",
             },
         ]
@@ -108,10 +108,10 @@ class TestYouTubeDedup:
         # Первый запуск: видео обрабатывается
         mock_fetch_videos.return_value = [
             {
-                "id": "vid1",
+                "id": "vid001",
                 "title": "Video 1",
                 "description": "desc1",
-                "webpage_url": "https://youtube.com/watch?v=vid1",
+                "webpage_url": "https://youtube.com/watch?v=vid001",
                 "upload_date": "20260101",
             },
         ]
@@ -120,14 +120,14 @@ class TestYouTubeDedup:
 
         state.enqueue(
             source_id="yt_test",
-            external_id="yt_vid1",
-            canonical_url="https://youtube.com/watch?v=vid1",
+            external_id="yt_vid001",
+            canonical_url="https://youtube.com/watch?v=vid001",
             title="Video 1",
             raw_text="desc1",
             raw_hash="hash1",
         )
         # Помечаем как обработанный
-        state.mark_processed_key("yt_vid1")
+        state.mark_processed_key("yt_vid001")
 
         stats = _collect_one_channel(
             state=state,
@@ -154,8 +154,8 @@ class TestYouTubeAutoSubs:
         mock_download.return_value = "ручная транскрипция"
 
         result = _fetch_transcript(
-            video_id="vid1",
-            video_url="https://youtube.com/watch?v=vid1",
+            video_id="vid001",
+            video_url="https://youtube.com/watch?v=vid001",
             langs=["ru"],
         )
         assert result == "ручная транскрипция"
@@ -167,8 +167,8 @@ class TestYouTubeAutoSubs:
         mock_download.side_effect = [None, "автоматическая транскрипция"]
 
         result = _fetch_transcript(
-            video_id="vid1",
-            video_url="https://youtube.com/watch?v=vid1",
+            video_id="vid001",
+            video_url="https://youtube.com/watch?v=vid001",
             langs=["ru"],
         )
         assert result == "автоматическая транскрипция"
@@ -183,8 +183,8 @@ class TestYouTubeAutoSubs:
         mock_run.side_effect = [fail_result, fail_result]
 
         result = _fetch_transcript(
-            video_id="vid1",
-            video_url="https://youtube.com/watch?v=vid1",
+            video_id="vid001",
+            video_url="https://youtube.com/watch?v=vid001",
             langs=["ru"],
         )
         assert result is None
@@ -204,10 +204,10 @@ class TestYouTubePublishedAt:
         """Дата публикации видео записывается в raw_queue.published_at."""
         mock_fetch_videos.return_value = [
             {
-                "id": "vid1",
+                "id": "vid001",
                 "title": "Video 1",
                 "description": "desc1",
-                "webpage_url": "https://youtube.com/watch?v=vid1",
+                "webpage_url": "https://youtube.com/watch?v=vid001",
                 "upload_date": "20260105",
             },
         ]
@@ -227,7 +227,7 @@ class TestYouTubePublishedAt:
         conn = state.connect()
         row = conn.execute(
             "SELECT published_at FROM raw_queue WHERE external_id = ?",
-            ("yt_vid1",),
+            ("yt_vid001",),
         ).fetchone()
         assert row is not None
         assert row["published_at"] == "20260105"

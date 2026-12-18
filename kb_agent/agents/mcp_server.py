@@ -73,7 +73,7 @@ class _Runtime:
         self._state: StateManager | None = None
         self._llm: LLMClient | None = None
         self._key: tuple | None = None
-        self._embedding_engine: Any = None
+        self._embedding_engine: EmbeddingEngine | None = None
         self._reranker: Any = None
 
     @staticmethod
@@ -1390,9 +1390,8 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
                         "invalid_argument",
                         f"Локальный путь должен находиться внутри домашней директории или data_dir: {channel}",
                     )
-            elif source_type == "email":
-                if any(ch in channel for ch in ("\r", "\n", "\x00")):
-                    return _error_result("invalid_argument", "Недопустимые символы в имени IMAP-папки")
+            elif source_type == "email" and any(ch in channel for ch in ("\r", "\n", "\x00")):
+                return _error_result("invalid_argument", "Недопустимые символы в имени IMAP-папки")
 
             pm = PendingManager(state, config)
             change_id = pm.create_change(
@@ -1783,7 +1782,7 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
                     alpha=alpha,
                 )
                 if bool(arguments.get("rerank", getattr(config, "reranker_enabled", False))):
-                    from kb_agent.core.reranker import Reranker, rerank_hits
+                    from kb_agent.core.reranker import rerank_hits
 
                     hybrid_results = rerank_hits(query, hybrid_results, _runtime.get_reranker(config))
                 lines = [f"## Гибридный поиск: {query}", f"Найдено: {len(hybrid_results)}", ""]

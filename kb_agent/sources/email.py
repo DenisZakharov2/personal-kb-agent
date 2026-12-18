@@ -98,7 +98,7 @@ def collect_email_source(
             raise RuntimeError(f"IMAP select failed for {folder}: {sel_status}")
         use_uid = callable(getattr(client, "uid", None))
         search_status, data = (
-            client.uid("search", None, "ALL") if use_uid else client.search(None, "ALL")
+            client.uid("SEARCH", "", "ALL") if use_uid else client.search(None, "ALL")
         )
         if search_status != "OK":
             raise RuntimeError(f"IMAP search failed: {search_status}")

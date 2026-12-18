@@ -230,7 +230,7 @@ class PendingManager:
                 return False
 
             conn.execute("SAVEPOINT apply_change")
-            success = self._apply_change(change, conn=conn)
+            success, error_msg = self._apply_change(change, conn=conn)
             if success:
                 conn.execute("RELEASE SAVEPOINT apply_change")
             else:
@@ -269,6 +269,17 @@ class PendingManager:
                     WHERE change_id = ?
                     """,
                     (now, confirmed_by, content_hash, change_id),
+                )
+                # Записываем result для failed статуса, чтобы тесты и CLI могли его прочитать.
+                # Используем ошибку из _apply_change, если она есть.
+                self._save_result(
+                    change_id,
+                    {
+                        "applied_at": now,
+                        "status": "failed",
+                        "error": error_msg or "Применение не удалось (см. логи)",
+                    },
+                    conn=conn,
                 )
                 logger.error("Pending-запрос %s не применён (ошибка)", change_id)
             conn.commit()
@@ -320,11 +331,13 @@ class PendingManager:
 
     # ---- Применение конкретных действий ----
 
-    def _apply_change(self, change: dict, conn: sqlite3.Connection | None = None) -> bool:
+    def _apply_change(self, change: dict, conn: sqlite3.Connection | None = None) -> tuple[bool, str | None]:
         """Применяет подтверждённое изменение в зависимости от действия.
 
         Выполняется в переданном соединении (или собственном) без отдельного
         коммита, чтобы подтверждение оставалось атомарной транзакцией.
+
+        Возвращает кортеж (success, error_message).
         """
         c = conn or self.state.connect()
         own = conn is None
@@ -389,7 +402,7 @@ class PendingManager:
                     )
             else:
                 logger.error("Неизвестное действие: %s", action)
-                return False
+                return False, "Неизвестное действие"
 
         except Exception as exc:  # noqa: BLE001
             logger.error("Ошибка применения изменения %s: %s", change["change_id"], exc)
@@ -401,7 +414,7 @@ class PendingManager:
             self._save_result(change["change_id"], result, conn=c)
             if own:
                 c.rollback()
-            return False
+            return False, str(exc)
 
         result = {
             "applied_at": datetime.now(timezone.utc).isoformat(),
@@ -410,7 +423,7 @@ class PendingManager:
         self._save_result(change["change_id"], result, conn=c)
         if own:
             c.commit()
-        return True
+        return True, None
 
     def _apply_merge_notes(
         self, keep_note_id: str, drop_note_id: str, conn: sqlite3.Connection
@@ -427,7 +440,7 @@ class PendingManager:
         c: sqlite3.Connection,
         own: bool,
         error: str,
-    ) -> bool:
+    ) -> tuple[bool, str]:
         """Фиксирует неуспешное применение: пишет result со статусом failed и возвращает False.
 
         Вызывается, когда метод StateManager вернул «пустой» результат
@@ -443,7 +456,7 @@ class PendingManager:
         if own:
             c.rollback()
         logger.error("Pending-запрос %s не применён: %s", change["change_id"], error)
-        return False
+        return False, error
 
     def _save_result(
         self, change_id: str, result: dict, conn: sqlite3.Connection | None = None

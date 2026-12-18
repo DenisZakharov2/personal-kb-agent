@@ -10,10 +10,10 @@ import hashlib
 from datetime import datetime, timezone
 
 import feedparser  # type: ignore[import-untyped]
+import httpx
+from bs4 import BeautifulSoup
 
 from kb_agent.storage.state import StateManager
-from bs4 import BeautifulSoup
-import httpx
 from kb_agent.utils.logger import setup_logger
 from kb_agent.utils.net_security import UnsafeURLError, safe_fetch_bytes
 
