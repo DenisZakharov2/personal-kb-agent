@@ -78,17 +78,17 @@ def main(
 # Подключаем группы команд
 app.add_typer(interview_app, name="interview", help="Вводное интервью и профиль пользователя")
 app.add_typer(process_app, name="process", help="Конвейер наполнения базы знаний")
-app.add_typer(feedback_app, name="feedback", help="Обратная связь по заметкам и ответам (Этап 5)")
+app.add_typer(feedback_app, name="feedback", help="Обратная связь по заметкам и ответам")
 app.add_typer(
-    self_improve_app, name="self-improve", help="Самоулучшение под наблюдением человека (Этап 5)"
+    self_improve_app, name="self-improve", help="Самоулучшение под наблюдением человека"
 )
-app.add_typer(sources_app, name="sources", help="Управление источниками данных (Этап 4/5)")
+app.add_typer(sources_app, name="sources", help="Управление источниками данных")
 
 # Подключаем отдельные команды Этапа 4
 app.command(name="confirm", help="Подтвердить и применить pending-запрос write-операции")(
     confirm_command
 )
-app.command(name="pending", help="Показать список pending-запросов write-операций (Этап 4)")(
+app.command(name="pending", help="Показать список pending-запросов write-операций")(
     pending_command
 )
 
@@ -102,7 +102,7 @@ app.command(name="insights", help="Показать инсайты: повтор
 )
 
 # Подключаем группу update с подкомандой check (Этап 3)
-app.add_typer(update_app, name="update", help="Проверка актуализации базы знаний (Этап 3)")
+app.add_typer(update_app, name="update", help="Проверка актуализации базы знаний")
 
 # Слияние дублей (раздел 9 аудита)
 app.command(

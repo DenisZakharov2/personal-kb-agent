@@ -194,7 +194,7 @@ def insights_command(
 
 
 # Группа команд update (для kb-agent update check)
-update_app = typer.Typer(help="Проверка актуализации базы знаний (Этап 3)")
+update_app = typer.Typer(help="Проверка актуализации базы знаний")
 
 
 @update_app.command(name="check")

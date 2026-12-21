@@ -17,7 +17,7 @@ from kb_agent.feedback.metrics import FeedbackMetricsCollector
 from kb_agent.storage.state import StateManager
 from kb_agent.utils.logger import setup_logger
 
-app = typer.Typer(help="Обратная связь по заметкам и ответам (Этап 5)")
+app = typer.Typer(help="Обратная связь по заметкам и ответам")
 logger = setup_logger("kb_agent.cli.feedback")
 
 

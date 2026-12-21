@@ -22,7 +22,7 @@ from kb_agent.storage.state import StateManager
 from kb_agent.utils.logger import setup_logger
 
 app = typer.Typer(
-    help="Самоулучшение базы знаний под наблюдением человека (Этап 5)",
+    help="Самоулучшение базы знаний под наблюдением человека",
     invoke_without_command=True,
 )
 logger = setup_logger("kb_agent.cli.self_improve")

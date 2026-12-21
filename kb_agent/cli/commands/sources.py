@@ -21,7 +21,7 @@ from kb_agent.sources.registry import SourceConfig, SourceRegistry, normalize_so
 from kb_agent.storage.state import StateManager
 from kb_agent.utils.logger import setup_logger
 
-app = typer.Typer(help="Управление источниками данных (Этап 4/5)")
+app = typer.Typer(help="Управление источниками данных")
 logger = setup_logger("kb_agent.cli.sources")
 
 

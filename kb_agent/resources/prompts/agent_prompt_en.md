@@ -1,4 +1,4 @@
-# Universal system prompt for kb-agent (Stage 4)
+# Universal system prompt for kb-agent
 
 This prompt is used for LLM search answers (`kb-agent ask`, `kb_ask_with_sources` via MCP).
 It is not used for summarizing raw texts in the pipeline and is not used by
