@@ -18,6 +18,7 @@ import json
 import threading
 import time
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from mcp.server import Server
@@ -75,6 +76,7 @@ class _Runtime:
         self._key: tuple | None = None
         self._embedding_engine: EmbeddingEngine | None = None
         self._reranker: Any = None
+        self._executor: ThreadPoolExecutor | None = None
 
     @staticmethod
     def _config_key(config: AppConfig) -> tuple:
@@ -125,6 +127,15 @@ class _Runtime:
                 self._reranker = Reranker(config=config)
             return self._reranker
 
+    def get_executor(self) -> ThreadPoolExecutor:
+        """Возвращает выделенный однопоточный executor для сериализации SQLite без блокировки event loop."""
+        with self._lock:
+            if self._executor is None:
+                self._executor = ThreadPoolExecutor(
+                    max_workers=1, thread_name_prefix="kb-mcp-worker"
+                )
+            return self._executor
+
     def _close_locked(self) -> None:
         if self._state is not None:
             self._state.close()
@@ -136,9 +147,13 @@ class _Runtime:
         self._reranker = None
 
     def close(self) -> None:
-        """Закрывает соединение с БД (вызывается при завершении сервера)."""
+        """Закрывает соединение с БД и пул потоков (вызывается при завершении сервера)."""
         with self._lock:
+            executor = self._executor
+            self._executor = None
             self._close_locked()
+        if executor is not None:
+            executor.shutdown(wait=False)
 
 
 _runtime = _Runtime()
@@ -1017,12 +1032,19 @@ def _search_item_from_hit(hit: dict, relevance_reason: str) -> SearchItem:
 
 @app.call_tool()
 async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
-    """Вызов инструмента.
+    """Вызов инструмента без блокировки asyncio event loop.
 
-    Возвращает либо CallToolResult (ошибки), либо словарь со структурированным
-    контентом (сервер MCP обернёт его в CallToolResult со structuredContent),
-    либо список TextContent.
+    Синхронные операции SQLite, HTTP, LLM и ML-инференса выполняются в выделенном
+    однопоточном worker-потоке (_runtime.get_executor()).
     """
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(
+        _runtime.get_executor(), _call_tool_sync, name, arguments
+    )
+
+
+def _call_tool_sync(name: str, arguments: dict[str, Any] | None) -> Any:
+    """Синхронная реализация диспетчера MCP-инструментов."""
     if arguments is None:
         arguments = {}
 
