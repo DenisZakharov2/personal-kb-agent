@@ -43,3 +43,6 @@ dist/
 # Резервные копии (артефакты backup)
 data/kb_backup_*.zip
 data/
+
+# Локальные артефакты код-ревью и патчи
+CodereviewKB/
