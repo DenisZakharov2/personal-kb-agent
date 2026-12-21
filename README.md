@@ -1,6 +1,6 @@
 # Второй мозг (personal-kb-agent)
 
-> Собирайте, структурируйте и используйте знания из Telegram и YouTube — вместе со своим ИИ-агентом.
+> Собирайте, структурируйте и используйте знания из Telegram, YouTube, RSS, веб-страниц, email, X и локальных файлов — вместе со своим ИИ-агентом.
 
 [![PyPI version](https://img.shields.io/pypi/v/personal-kb-agent.svg)](https://pypi.org/project/personal-kb-agent/)
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -47,10 +47,9 @@
 
 | Выгода | Как это работает |
 |--------|------------------|
-| **Чтение вашей базы знаний** | MCP-сервер `kb-agent mcp-serve` даёт инструменты `kb_search`, `kb_get_note`, `kb_get_insights` |
-| **Поиск по вашим заметкам** | FTS5-поиск через `kb_search` |
-| **Получение инсайтов** | `kb_get_insights` возвращает связи между заметками |
-| **Настройка без кода** | Write-инструменты (`kb_add_source`, `kb_remove_source`, `kb_enable_source`, `kb_update_profile`, `kb_revert_prompt`) создают pending-запрос, который применяется только после явного человеческого подтверждения через `kb-agent confirm <id>` |
+| **Поиск и ответы с цитатами (Read-only)** | 13 инструментов: FTS5/семантический/гибридный поиск (`kb_search`, `kb_semantic_search`, `kb_hybrid_search`), `kb_get_note`, `kb_ask_with_sources`, граф (`kb_get_entity`, `kb_graph_neighbors`), `kb_get_insights`, `kb_recall`, `kb_metrics`, статус источников и предложений |
+| **Память, граф и генерация (Direct Write)** | 7 инструментов с rate limit: долговременная память (`kb_remember`, `kb_forget`, `kb_summarize_session`), поиск противоречий (`kb_detect_contradictions`), генерация дайджестов/MOC/графа (`kb_digest`, `kb_moc`, `kb_export_graph`) |
+| **Безопасное управление (Pending Write)** | 7 инструментов (`kb_add_source`, `kb_remove_source`, `kb_enable_source`, `kb_update_profile`, `kb_revert_prompt`, `kb_reject_proposal`, `kb_propose_merge`) создают pending-запрос и применяются только после подтверждения человеком через `kb-agent confirm <id>` |
 
 ---
 

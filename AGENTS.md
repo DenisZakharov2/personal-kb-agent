@@ -3,14 +3,14 @@
 Этот файл описывает архитектуру, обязательные инварианты и команды проверки для AI-агентов (Claude Code, Cursor, Codex и др.), вносящих изменения в репозиторий `personal-kb-agent`.
 
 ## Карта архитектуры
-- `kb_agent/sources/` — коллекторы источников (`telegram`, `youtube`, `rss`, `local_files`, `web`, `email`, `pocket`) и `registry.py`.
-- `kb_agent/processing/` — `llm_client.py` (вызов LLM, circuit breaker, retry, JSON extraction), `privacy.py` (маскировка PII, приватные теги/источники, `is_local_provider`), `language.py`.
-- `kb_agent/storage/` — `state.py` (SQLite WAL + FTS5 + миграции схемы), `vault.py` (Markdown-заметки с YAML frontmatter, атомарная запись), `pending.py` (pending-подтверждения с `BEGIN IMMEDIATE` и `SAVEPOINT`), `embeddings.py`/`graph.py`.
-- `kb_agent/core/` — `pipeline.py`, `embeddings.py` (E5-префиксы `query:` / `passage:`), `search.py`, `digest.py`, `insights.py`, `graph.py`, `import_core.py`, `self_improvement.py`.
+- `kb_agent/sources/` — коллекторы источников (`telegram`, `youtube`, `rss`, `local_files`, `web`, `email`, `x`) и `registry.py` (импорт из Pocket/Obsidian/Notion реализован в `kb_agent/core/import_core.py`).
+- `kb_agent/processing/` — `pipeline.py` (основной конвейер обработки), `llm_client.py` (вызов LLM, circuit breaker, retry, JSON extraction), `privacy.py` (маскировка PII, приватные теги/источники, `is_local_provider`).
+- `kb_agent/storage/` — `state.py` (SQLite WAL + FTS5 + миграции схемы), `vault.py` (Markdown-заметки с YAML frontmatter, атомарная запись), `pending.py` (pending-подтверждения с `BEGIN IMMEDIATE` и `SAVEPOINT`), `catalog.py`.
+- `kb_agent/core/` — `embeddings.py` (E5-префиксы `query:` / `passage:`), `search.py`, `memory.py`, `digest.py`, `insights.py`, `graph.py`, `contradictions.py`, `import_core.py`, `self_improvement.py`, `metrics.py`.
 - `kb_agent/agents/mcp_server.py` — MCP-сервер (stdio JSON-RPC), кэш ML-моделей (`_Runtime`), rate limiter и 3-уровневая модель прав.
 - `kb_agent/cli/` — Typer CLI (`kb-agent ...`).
 - `kb_agent/webui/app.py` — опциональный read-only Web UI (`kb-agent webui`).
-- `kb_agent/utils/` — `net_security.py` (SSRF-защита), `prompt_security.py` (PromptScanner), `logger.py` (SecretFilter), `frontmatter.py`, `stemmer.py`.
+- `kb_agent/utils/` — `net_security.py` (SSRF-защита), `prompt_security.py` (PromptScanner), `logger.py` (SecretFilter), `language.py`, `frontmatter.py`, `stemmer.py`.
 - `config/prompts/` и `kb_agent/resources/prompts/` — зеркалируемые промпты (должны быть идентичны байт-в-байт).
 
 ## Обязательные команды проверки
@@ -20,6 +20,7 @@ pytest -q
 ruff check .
 python scripts/check_mypy_baseline.py
 python scripts/check_prompts_sync.py
+python scripts/check_versions_sync.py
 ```
 
 ## Ненарушимые инварианты безопасности и архитектуры

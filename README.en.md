@@ -1,6 +1,6 @@
 # Second Brain (personal-kb-agent)
 
-> Collect, structure, and use knowledge from Telegram and YouTube — together with your personal AI agent.
+> Collect, structure, and use knowledge from Telegram, YouTube, RSS, web pages, email, X, and local files — together with your personal AI agent.
 
 [![PyPI version](https://img.shields.io/pypi/v/personal-kb-agent.svg)](https://pypi.org/project/personal-kb-agent/)
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -22,11 +22,11 @@ Every day you receive a stream of useful information from Telegram channels, You
 
 | Before | With kb-agent |
 |--------|---------------|
-| Manually re-read channels and videos to not miss anything useful | Automatic collection of new posts and videos (via cron or manually) |
+| Manually re-read channels and videos so you don't miss anything useful | Automatic collection of new posts, videos, feeds, and documents (via cron or manually) |
 | Write important thoughts to different files, losing connections | Structured notes with tags, topics, and source links |
 | Spend a long time searching where you read about a topic | Full-text search across the entire knowledge base in seconds (FTS5) |
 | Forget which insights you've already discovered | Automatic insights — recurring topics, contradictions, hidden dependencies |
-| Don't know where to start building a knowledge base | Introductory interview — agent helps define goals, topics, and sources |
+| Don't know where to start building a knowledge base | Onboarding interview — the agent helps you define goals, topics, and sources |
 
 ---
 
@@ -47,10 +47,9 @@ Every day you receive a stream of useful information from Telegram channels, You
 
 | Benefit | How It Works |
 |---------|--------------|
-| **Read your knowledge base** | MCP server `kb-agent mcp-serve` provides tools `kb_search`, `kb_get_note`, `kb_get_insights` |
-| **Search your notes** | FTS5 search via `kb_search` |
-| **Get insights** | `kb_get_insights` returns connections between notes |
-| **Configure without code** | Write-tools (`kb_add_source`, `kb_remove_source`, `kb_enable_source`, `kb_update_profile`, `kb_revert_prompt`) create a pending request that applies only after explicit human confirmation via `kb-agent confirm <id>` |
+| **Search & cited QA (Read-only)** | 13 tools: FTS5/semantic/hybrid search (`kb_search`, `kb_semantic_search`, `kb_hybrid_search`), `kb_get_note`, `kb_ask_with_sources`, knowledge graph (`kb_get_entity`, `kb_graph_neighbors`), `kb_get_insights`, `kb_recall`, `kb_metrics`, sources & proposals |
+| **Memory, graph & generation (Direct Write)** | 7 rate-limited tools: long-term memory (`kb_remember`, `kb_forget`, `kb_summarize_session`), contradiction detection (`kb_detect_contradictions`), digest/MOC/graph export (`kb_digest`, `kb_moc`, `kb_export_graph`) |
+| **Human-confirmed writes (Pending Write)** | 7 tools (`kb_add_source`, `kb_remove_source`, `kb_enable_source`, `kb_update_profile`, `kb_revert_prompt`, `kb_reject_proposal`, `kb_propose_merge`) create a pending request applied only after explicit confirmation via `kb-agent confirm <id>` |
 
 ---
 
