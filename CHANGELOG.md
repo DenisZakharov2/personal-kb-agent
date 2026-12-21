@@ -5,6 +5,23 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект следует [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.4.1] - 2026-12-21
+
+### Безопасность (Security)
+- **SSRF:** источник `X` теперь routing через `kb_agent.utils.net_security.safe_fetch_bytes` с проверкой редиректов и лимитом размера ответа (`caveman`/`kb_agent/sources/x.py`)
+
+### Производительность (Performance)
+- **semantic_search:** двухфазная загрузка — сначала только `embedding_blob`, затем `content` по отобранным `note_id`; E5-префиксы `query:`/`passage:` (`kb_agent/core/memory.py`, `kb_agent/storage/state.py`)
+
+### Конкурентность (Concurrency)
+- **MCP-сервер:** синхронные обработчики обёрнуты в `asyncio.to_thread()` с защитой доступа к SQLite (`kb_agent/agents/mcp_server.py`)
+
+### Гигиена репозитория (Chore)
+- Удалены артефакты код-ревью `CodereviewKB/` из git-дерева (HYG-01)
+- Версии синхронизированы в `pyproject.toml`, `SKILL.md`, `CHANGELOG.md`; добавлен `scripts/check_versions_sync.py` (HYG-02)
+- Убраны внутренние метки Этап/Stage/P2/P3 из промптов и CLI; `pocket` → `x` (A3, LING-01)
+- Добавлены регрессионные тесты v0.4.1 (`tests/test_v041_strategy_fixes.py`)
+
 ## [0.4.0] - 2026-12-18
 
 ### Безопасность (Security)
