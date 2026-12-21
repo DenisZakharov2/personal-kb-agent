@@ -92,11 +92,13 @@ class MemoryEngine:
         ranked = [dict(m) for m in candidates]
         engine = self.embedding_engine
         if engine is not None and candidates and engine.is_available():
-            query_result = engine.embed(query)
+            query_result = engine.embed(query, is_query=True)
             if query_result is not None:
 
                 def _score(memory: dict) -> float:
-                    embedded = engine.embed(str(memory.get("content") or ""))
+                    embedded = engine.embed(
+                        str(memory.get("content") or ""), is_query=False
+                    )
                     cosine = (
                         _cosine_similarity(query_result.embedding, embedded.embedding)
                         if embedded is not None

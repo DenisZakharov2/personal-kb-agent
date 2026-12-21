@@ -2539,7 +2539,8 @@ class StateManager:
 
         conn = self.connect()
 
-        # Загружаем все эмбеддинги и соответствующие заметки.
+        # Двухфазная выборка: сначала читаем только векторы (без n.content),
+        # отбираем top-K note_id, и только затем подгружаем полный текст заметок.
         conditions: list[str] = []
         params: list[object] = []
         if not include_archived:
@@ -2550,52 +2551,75 @@ class StateManager:
         if conditions:
             where_clause = "WHERE " + " AND ".join(conditions)
 
-        rows = conn.execute(
+        emb_rows = conn.execute(
             f"""
-            SELECT n.note_id, n.title, n.tags, n.topic, n.source_id,
-                   n.canonical_url, n.file_path, n.content,
-                   n.key_claims, n.confidence,
-                   e.embedding, e.model, e.dimension
+            SELECT e.note_id, e.embedding, e.model
             FROM note_embeddings e
             JOIN notes n ON n.note_id = e.note_id
             {where_clause}
             """,
             params,
         ).fetchall()
+        if not emb_rows or limit <= 0:
+            return []
 
-        def cosine_similarity(a: list[float], b: list[float]) -> float:
-            dot = sum(x * y for x, y in zip(a, b))
-            na = math.sqrt(sum(x * x for x in a))
-            nb = math.sqrt(sum(y * y for y in b))
-            if na == 0 or nb == 0:
-                return 0.0
-            return dot / (na * nb)
+        na = math.sqrt(sum(x * x for x in query_embedding))
+        if na == 0.0:
+            return []
 
-        results: list[dict] = []
-        for row in rows:
+        scored: list[tuple[float, str, str]] = []
+        for row in emb_rows:
             stored = json.loads(row["embedding"])
-            sim = cosine_similarity(query_embedding, stored)
+            nb = math.sqrt(sum(y * y for y in stored))
+            if nb == 0.0:
+                sim = 0.0
+            else:
+                dot = sum(x * y for x, y in zip(query_embedding, stored))
+                sim = dot / (na * nb)
             if sim < min_similarity:
                 continue
-            results.append(
+            scored.append((sim, str(row["note_id"]), str(row["model"] or "")))
+
+        if not scored:
+            return []
+
+        scored.sort(key=lambda item: item[0], reverse=True)
+        top_scored = scored[:limit]
+        top_ids = [note_id for _, note_id, _ in top_scored]
+        placeholders = ",".join("?" for _ in top_ids)
+        note_rows = conn.execute(
+            f"""
+            SELECT note_id, title, tags, topic, source_id,
+                   canonical_url, file_path, content,
+                   key_claims, confidence
+            FROM notes
+            WHERE note_id IN ({placeholders})
+            """,
+            top_ids,
+        ).fetchall()
+        notes_by_id = {str(r["note_id"]): r for r in note_rows}
+
+        top: list[dict] = []
+        for sim, note_id, model_name in top_scored:
+            note_row = notes_by_id.get(note_id)
+            if note_row is None:
+                continue
+            top.append(
                 {
-                    "note_id": row["note_id"],
-                    "title": row["title"],
-                    "tags": row["tags"],
-                    "topic": row["topic"],
-                    "content": row["content"],
+                    "note_id": note_row["note_id"],
+                    "title": note_row["title"],
+                    "tags": note_row["tags"],
+                    "topic": note_row["topic"],
+                    "content": note_row["content"],
                     "similarity": round(sim, 4),
-                    "source_id": row["source_id"],
-                    "canonical_url": row["canonical_url"],
-                    "file_path": row["file_path"],
-                    "model": row["model"],
-                    "key_claims": row["key_claims"],
-                    "confidence": row["confidence"],
+                    "source_id": note_row["source_id"],
+                    "canonical_url": note_row["canonical_url"],
+                    "file_path": note_row["file_path"],
+                    "model": model_name,
+                    "key_claims": note_row["key_claims"],
+                    "confidence": note_row["confidence"],
                 }
             )
-
-        results.sort(key=lambda r: r["similarity"], reverse=True)
-        top = results[:limit]
         for item in top:
             item["entities"] = [
                 e["name"] for e in self.get_note_facts(str(item["note_id"]))["entities"]
