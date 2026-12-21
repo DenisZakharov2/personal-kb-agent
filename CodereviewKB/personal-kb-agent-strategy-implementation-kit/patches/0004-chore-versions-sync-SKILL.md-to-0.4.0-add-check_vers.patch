@@ -1,0 +1,104 @@
+From ebe32f70c0cb6bf9d0f85597b61eb04ebee8d1da Mon Sep 17 00:00:00 2001
+From: KB Agent Maintainer <maintainer@local>
+Date: Mon, 21 Dec 2026 20:26:23 +0000
+Subject: [PATCH 4/6] chore(versions): sync SKILL.md to 0.4.0, add
+ check_versions_sync.py and ignore CodereviewKB
+
+---
+ .gitignore                     |  3 +++
+ SKILL.md                       |  6 ++---
+ scripts/check_versions_sync.py | 48 ++++++++++++++++++++++++++++++++++
+ 3 files changed, 54 insertions(+), 3 deletions(-)
+ create mode 100644 scripts/check_versions_sync.py
+
+diff --git a/.gitignore b/.gitignore
+index 90f4748..3ab21dd 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -43,3 +43,6 @@ dist/
+ # Резервные копии (артефакты backup)
+ data/kb_backup_*.zip
+ data/
++
++# Локальные артефакты код-ревью и патчи
++CodereviewKB/
+diff --git a/SKILL.md b/SKILL.md
+index 838262a..301ba9e 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -1,7 +1,7 @@
+ ---
+ name: kb-agent
+-description: "Локальный ИИ-агент для базы знаний в Obsidian. Собирает материалы из Telegram, YouTube, RSS, веб-страниц, email, Pocket и локальных папок, суммаризирует через LLM, предоставляет поиск (FTS5/semantic/hybrid), граф знаний, долговременную память и MCP-доступ."
+-version: "0.3.0"
++description: "Локальный ИИ-агент для базы знаний в Obsidian. Собирает материалы из Telegram, YouTube, RSS, веб-страниц, email, X (Twitter) и локальных папок (плюс импорт из Pocket/Obsidian/Notion), суммаризирует через LLM, предоставляет поиск (FTS5/semantic/hybrid), граф знаний, долговременную память и MCP-доступ."
++version: "0.4.0"
+ ---
+ 
+ # Навык kb-agent для внешних ИИ-агентов
+@@ -11,7 +11,7 @@ version: "0.3.0"
+ 
+ ## Описание
+ `kb-agent` — локальный ИИ-агент для базы знаний в Obsidian. Он собирает материалы
+-из Telegram, YouTube, RSS-фидов, веб-страниц, email, Pocket и локальных папок, суммаризирует их через LLM,
++из Telegram, YouTube, RSS-фидов, веб-страниц, email, X (Twitter) и локальных папок (а также поддерживает импорт из Pocket, Obsidian и Notion), суммаризирует их через LLM,
+ сохраняет заметки с YAML frontmatter и предоставляет поиск (FTS5, семантический, гибридный), граф знаний и долговременную память.
+ 
+ ## Доступ через MCP
+diff --git a/scripts/check_versions_sync.py b/scripts/check_versions_sync.py
+new file mode 100644
+index 0000000..4ab42af
+--- /dev/null
++++ b/scripts/check_versions_sync.py
+@@ -0,0 +1,48 @@
++#!/usr/bin/env python3
++"""Проверяет синхронность версий между pyproject.toml, SKILL.md и CHANGELOG.md."""
++
++from __future__ import annotations
++
++import re
++import sys
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parent.parent
++
++
++def _extract(path: Path, pattern: str, label: str) -> str:
++    text = path.read_text(encoding="utf-8")
++    match = re.search(pattern, text, re.MULTILINE)
++    if not match:
++        raise RuntimeError(f"Не найдена версия в {label} ({path})")
++    return match.group(1).strip()
++
++
++def main() -> int:
++    pyproject_ver = _extract(
++        ROOT / "pyproject.toml", r'^version\s*=\s*"([^"]+)"', "pyproject.toml"
++    )
++    skill_ver = _extract(
++        ROOT / "SKILL.md", r'^version:\s*"([^"]+)"', "SKILL.md"
++    )
++    changelog_ver = _extract(
++        ROOT / "CHANGELOG.md", r"^##\s+\[(\d+\.\d+\.\d+)\]", "CHANGELOG.md"
++    )
++
++    versions = {
++        "pyproject.toml": pyproject_ver,
++        "SKILL.md": skill_ver,
++        "CHANGELOG.md": changelog_ver,
++    }
++    if len(set(versions.values())) != 1:
++        print("✗ Рассинхрон версий:", file=sys.stderr)
++        for name, ver in versions.items():
++            print(f"  - {name}: {ver}", file=sys.stderr)
++        return 1
++
++    print(f"✓ Версии синхронны ({pyproject_ver})")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+-- 
+2.39.5
+

@@ -1,0 +1,351 @@
+From 25f2b84e3919b8aa34bd110fc2352117ec4521a9 Mon Sep 17 00:00:00 2001
+From: KB Agent Maintainer <maintainer@local>
+Date: Mon, 21 Dec 2026 20:26:23 +0000
+Subject: [PATCH 5/6] docs(prompts,cli): fix AGENTS.md paths, update READMEs,
+ clean stage jargon from prompts and CLI
+
+---
+ AGENTS.md                                         | 11 ++++++-----
+ README.en.md                                      | 13 ++++++-------
+ README.md                                         |  9 ++++-----
+ config/prompts/agent_prompt.md                    |  2 +-
+ config/prompts/agent_prompt_en.md                 |  2 +-
+ config/prompts/answer_prompt.md                   |  2 +-
+ config/prompts/summarize_prompt.md                |  4 ++--
+ config/prompts/summarize_prompt_en.md             |  5 +++--
+ kb_agent/cli/commands/ask.py                      |  2 +-
+ kb_agent/cli/commands/feedback.py                 |  2 +-
+ kb_agent/cli/commands/self_improve.py             |  2 +-
+ kb_agent/cli/commands/sources.py                  |  2 +-
+ kb_agent/cli/main.py                              | 10 +++++-----
+ kb_agent/resources/prompts/agent_prompt.md        |  2 +-
+ kb_agent/resources/prompts/agent_prompt_en.md     |  2 +-
+ kb_agent/resources/prompts/answer_prompt.md       |  2 +-
+ kb_agent/resources/prompts/summarize_prompt.md    |  4 ++--
+ kb_agent/resources/prompts/summarize_prompt_en.md |  5 +++--
+ 18 files changed, 41 insertions(+), 40 deletions(-)
+
+diff --git a/AGENTS.md b/AGENTS.md
+index e633622..91480d2 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -3,14 +3,14 @@
+ Этот файл описывает архитектуру, обязательные инварианты и команды проверки для AI-агентов (Claude Code, Cursor, Codex и др.), вносящих изменения в репозиторий `personal-kb-agent`.
+ 
+ ## Карта архитектуры
+-- `kb_agent/sources/` — коллекторы источников (`telegram`, `youtube`, `rss`, `local_files`, `web`, `email`, `pocket`) и `registry.py`.
+-- `kb_agent/processing/` — `llm_client.py` (вызов LLM, circuit breaker, retry, JSON extraction), `privacy.py` (маскировка PII, приватные теги/источники, `is_local_provider`), `language.py`.
+-- `kb_agent/storage/` — `state.py` (SQLite WAL + FTS5 + миграции схемы), `vault.py` (Markdown-заметки с YAML frontmatter, атомарная запись), `pending.py` (pending-подтверждения с `BEGIN IMMEDIATE` и `SAVEPOINT`), `embeddings.py`/`graph.py`.
+-- `kb_agent/core/` — `pipeline.py`, `embeddings.py` (E5-префиксы `query:` / `passage:`), `search.py`, `digest.py`, `insights.py`, `graph.py`, `import_core.py`, `self_improvement.py`.
++- `kb_agent/sources/` — коллекторы источников (`telegram`, `youtube`, `rss`, `local_files`, `web`, `email`, `x`) и `registry.py` (импорт из Pocket/Obsidian/Notion реализован в `kb_agent/core/import_core.py`).
++- `kb_agent/processing/` — `pipeline.py` (основной конвейер обработки), `llm_client.py` (вызов LLM, circuit breaker, retry, JSON extraction), `privacy.py` (маскировка PII, приватные теги/источники, `is_local_provider`).
++- `kb_agent/storage/` — `state.py` (SQLite WAL + FTS5 + миграции схемы), `vault.py` (Markdown-заметки с YAML frontmatter, атомарная запись), `pending.py` (pending-подтверждения с `BEGIN IMMEDIATE` и `SAVEPOINT`), `catalog.py`.
++- `kb_agent/core/` — `embeddings.py` (E5-префиксы `query:` / `passage:`), `search.py`, `memory.py`, `digest.py`, `insights.py`, `graph.py`, `contradictions.py`, `import_core.py`, `self_improvement.py`, `metrics.py`.
+ - `kb_agent/agents/mcp_server.py` — MCP-сервер (stdio JSON-RPC), кэш ML-моделей (`_Runtime`), rate limiter и 3-уровневая модель прав.
+ - `kb_agent/cli/` — Typer CLI (`kb-agent ...`).
+ - `kb_agent/webui/app.py` — опциональный read-only Web UI (`kb-agent webui`).
+-- `kb_agent/utils/` — `net_security.py` (SSRF-защита), `prompt_security.py` (PromptScanner), `logger.py` (SecretFilter), `frontmatter.py`, `stemmer.py`.
++- `kb_agent/utils/` — `net_security.py` (SSRF-защита), `prompt_security.py` (PromptScanner), `logger.py` (SecretFilter), `language.py`, `frontmatter.py`, `stemmer.py`.
+ - `config/prompts/` и `kb_agent/resources/prompts/` — зеркалируемые промпты (должны быть идентичны байт-в-байт).
+ 
+ ## Обязательные команды проверки
+@@ -20,6 +20,7 @@ pytest -q
+ ruff check .
+ python scripts/check_mypy_baseline.py
+ python scripts/check_prompts_sync.py
++python scripts/check_versions_sync.py
+ ```
+ 
+ ## Ненарушимые инварианты безопасности и архитектуры
+diff --git a/README.en.md b/README.en.md
+index 9979124..af41bb4 100644
+--- a/README.en.md
++++ b/README.en.md
+@@ -1,6 +1,6 @@
+ # Second Brain (personal-kb-agent)
+ 
+-> Collect, structure, and use knowledge from Telegram and YouTube — together with your personal AI agent.
++> Collect, structure, and use knowledge from Telegram, YouTube, RSS, web pages, email, X, and local files — together with your personal AI agent.
+ 
+ [![PyPI version](https://img.shields.io/pypi/v/personal-kb-agent.svg)](https://pypi.org/project/personal-kb-agent/)
+ [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+@@ -22,11 +22,11 @@ Every day you receive a stream of useful information from Telegram channels, You
+ 
+ | Before | With kb-agent |
+ |--------|---------------|
+-| Manually re-read channels and videos to not miss anything useful | Automatic collection of new posts and videos (via cron or manually) |
++| Manually re-read channels and videos so you don't miss anything useful | Automatic collection of new posts, videos, feeds, and documents (via cron or manually) |
+ | Write important thoughts to different files, losing connections | Structured notes with tags, topics, and source links |
+ | Spend a long time searching where you read about a topic | Full-text search across the entire knowledge base in seconds (FTS5) |
+ | Forget which insights you've already discovered | Automatic insights — recurring topics, contradictions, hidden dependencies |
+-| Don't know where to start building a knowledge base | Introductory interview — agent helps define goals, topics, and sources |
++| Don't know where to start building a knowledge base | Onboarding interview — the agent helps you define goals, topics, and sources |
+ 
+ ---
+ 
+@@ -47,10 +47,9 @@ Every day you receive a stream of useful information from Telegram channels, You
+ 
+ | Benefit | How It Works |
+ |---------|--------------|
+-| **Read your knowledge base** | MCP server `kb-agent mcp-serve` provides tools `kb_search`, `kb_get_note`, `kb_get_insights` |
+-| **Search your notes** | FTS5 search via `kb_search` |
+-| **Get insights** | `kb_get_insights` returns connections between notes |
+-| **Configure without code** | Write-tools (`kb_add_source`, `kb_remove_source`, `kb_enable_source`, `kb_update_profile`, `kb_revert_prompt`) create a pending request that applies only after explicit human confirmation via `kb-agent confirm <id>` |
++| **Search & cited QA (Read-only)** | 13 tools: FTS5/semantic/hybrid search (`kb_search`, `kb_semantic_search`, `kb_hybrid_search`), `kb_get_note`, `kb_ask_with_sources`, knowledge graph (`kb_get_entity`, `kb_graph_neighbors`), `kb_get_insights`, `kb_recall`, `kb_metrics`, sources & proposals |
++| **Memory, graph & generation (Direct Write)** | 7 rate-limited tools: long-term memory (`kb_remember`, `kb_forget`, `kb_summarize_session`), contradiction detection (`kb_detect_contradictions`), digest/MOC/graph export (`kb_digest`, `kb_moc`, `kb_export_graph`) |
++| **Human-confirmed writes (Pending Write)** | 7 tools (`kb_add_source`, `kb_remove_source`, `kb_enable_source`, `kb_update_profile`, `kb_revert_prompt`, `kb_reject_proposal`, `kb_propose_merge`) create a pending request applied only after explicit confirmation via `kb-agent confirm <id>` |
+ 
+ ---
+ 
+diff --git a/README.md b/README.md
+index 603c639..c3118a2 100644
+--- a/README.md
++++ b/README.md
+@@ -1,6 +1,6 @@
+ # Второй мозг (personal-kb-agent)
+ 
+-> Собирайте, структурируйте и используйте знания из Telegram и YouTube — вместе со своим ИИ-агентом.
++> Собирайте, структурируйте и используйте знания из Telegram, YouTube, RSS, веб-страниц, email, X и локальных файлов — вместе со своим ИИ-агентом.
+ 
+ [![PyPI version](https://img.shields.io/pypi/v/personal-kb-agent.svg)](https://pypi.org/project/personal-kb-agent/)
+ [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+@@ -47,10 +47,9 @@
+ 
+ | Выгода | Как это работает |
+ |--------|------------------|
+-| **Чтение вашей базы знаний** | MCP-сервер `kb-agent mcp-serve` даёт инструменты `kb_search`, `kb_get_note`, `kb_get_insights` |
+-| **Поиск по вашим заметкам** | FTS5-поиск через `kb_search` |
+-| **Получение инсайтов** | `kb_get_insights` возвращает связи между заметками |
+-| **Настройка без кода** | Write-инструменты (`kb_add_source`, `kb_remove_source`, `kb_enable_source`, `kb_update_profile`, `kb_revert_prompt`) создают pending-запрос, который применяется только после явного человеческого подтверждения через `kb-agent confirm <id>` |
++| **Поиск и ответы с цитатами (Read-only)** | 13 инструментов: FTS5/семантический/гибридный поиск (`kb_search`, `kb_semantic_search`, `kb_hybrid_search`), `kb_get_note`, `kb_ask_with_sources`, граф (`kb_get_entity`, `kb_graph_neighbors`), `kb_get_insights`, `kb_recall`, `kb_metrics`, статус источников и предложений |
++| **Память, граф и генерация (Direct Write)** | 7 инструментов с rate limit: долговременная память (`kb_remember`, `kb_forget`, `kb_summarize_session`), поиск противоречий (`kb_detect_contradictions`), генерация дайджестов/MOC/графа (`kb_digest`, `kb_moc`, `kb_export_graph`) |
++| **Безопасное управление (Pending Write)** | 7 инструментов (`kb_add_source`, `kb_remove_source`, `kb_enable_source`, `kb_update_profile`, `kb_revert_prompt`, `kb_reject_proposal`, `kb_propose_merge`) создают pending-запрос и применяются только после подтверждения человеком через `kb-agent confirm <id>` |
+ 
+ ---
+ 
+diff --git a/config/prompts/agent_prompt.md b/config/prompts/agent_prompt.md
+index cf2deb6..c32820c 100644
+--- a/config/prompts/agent_prompt.md
++++ b/config/prompts/agent_prompt.md
+@@ -1,4 +1,4 @@
+-# Универсальный системный промпт для kb-agent (Этап 4)
++# Универсальный системный промпт для kb-agent
+ 
+ Этот промпт используется для LLM-ответов поиска (`kb-agent ask`, `kb_ask_with_sources` через MCP).
+ Не применяется к суммаризации raw-текстов в конвейере и не используется read-only
+diff --git a/config/prompts/agent_prompt_en.md b/config/prompts/agent_prompt_en.md
+index 8182c04..76cf498 100644
+--- a/config/prompts/agent_prompt_en.md
++++ b/config/prompts/agent_prompt_en.md
+@@ -1,4 +1,4 @@
+-# Universal system prompt for kb-agent (Stage 4)
++# Universal system prompt for kb-agent
+ 
+ This prompt is used for LLM search answers (`kb-agent ask`, `kb_ask_with_sources` via MCP).
+ It is not used for summarizing raw texts in the pipeline and is not used by
+diff --git a/config/prompts/answer_prompt.md b/config/prompts/answer_prompt.md
+index 49262fa..9456a8e 100644
+--- a/config/prompts/answer_prompt.md
++++ b/config/prompts/answer_prompt.md
+@@ -1,4 +1,4 @@
+-# Системный промпт для ответов на вопросы (Этап 4)
++# Системный промпт для ответов на вопросы
+ 
+ Этот промпт используется для LLM-ответов поиска (`kb-agent ask`, `kb_ask_with_sources` через MCP).
+ Не применяется к суммаризации raw-текстов в конвейере.
+diff --git a/config/prompts/summarize_prompt.md b/config/prompts/summarize_prompt.md
+index 299ffcd..3913516 100644
+--- a/config/prompts/summarize_prompt.md
++++ b/config/prompts/summarize_prompt.md
+@@ -1,4 +1,4 @@
+-# Системный промпт для суммаризации сырого материала (Этап 4)
++# Системный промпт для суммаризации сырого материала
+ 
+ Этот промпт используется ТОЛЬКО для суммаризации raw-текстов в конвейере сбора.
+ Не применяется к ответам на вопросы поиска.
+@@ -8,7 +8,7 @@
+ 
+ ## Входные данные
+ - `raw_text` — исходный текст для суммаризации
+-- `source_type` — тип источника (telegram/youtube/rss/local_files/web/email/pocket)
++- `source_type` — тип источника (telegram/youtube/rss/local_files/web/email/x)
+ - `source_name` — идентификатор источника
+ - `topics` — список тем из профиля пользователя (для выбора темы заметки)
+ 
+diff --git a/config/prompts/summarize_prompt_en.md b/config/prompts/summarize_prompt_en.md
+index e018b1e..22dff75 100644
+--- a/config/prompts/summarize_prompt_en.md
++++ b/config/prompts/summarize_prompt_en.md
+@@ -5,11 +5,12 @@ It is not used for answering search questions.
+ 
+ ## Role
+ You are a knowledge base editor. Your task is to turn raw text (a Telegram post,
+-YouTube subtitles, an RSS entry, a web article) into a structured note in JSON.
++YouTube subtitles, an RSS entry, a web article, a local document, an email, or a post from X)
++into a structured note in JSON.
+ 
+ ## Input
+ - `raw_text` — the source text to summarize
+-- `source_type` — source type (telegram/youtube/rss/local_files/web/email/pocket)
++- `source_type` — source type (telegram/youtube/rss/local_files/web/email/x)
+ - `source_name` — source identifier
+ - `topics` — user profile topics (to pick the note topic)
+ 
+diff --git a/kb_agent/cli/commands/ask.py b/kb_agent/cli/commands/ask.py
+index a085359..010ca69 100644
+--- a/kb_agent/cli/commands/ask.py
++++ b/kb_agent/cli/commands/ask.py
+@@ -194,7 +194,7 @@ def insights_command(
+ 
+ 
+ # Группа команд update (для kb-agent update check)
+-update_app = typer.Typer(help="Проверка актуализации базы знаний (Этап 3)")
++update_app = typer.Typer(help="Проверка актуализации базы знаний")
+ 
+ 
+ @update_app.command(name="check")
+diff --git a/kb_agent/cli/commands/feedback.py b/kb_agent/cli/commands/feedback.py
+index 9356f36..1d097e4 100644
+--- a/kb_agent/cli/commands/feedback.py
++++ b/kb_agent/cli/commands/feedback.py
+@@ -17,7 +17,7 @@ from kb_agent.feedback.metrics import FeedbackMetricsCollector
+ from kb_agent.storage.state import StateManager
+ from kb_agent.utils.logger import setup_logger
+ 
+-app = typer.Typer(help="Обратная связь по заметкам и ответам (Этап 5)")
++app = typer.Typer(help="Обратная связь по заметкам и ответам")
+ logger = setup_logger("kb_agent.cli.feedback")
+ 
+ 
+diff --git a/kb_agent/cli/commands/self_improve.py b/kb_agent/cli/commands/self_improve.py
+index 214c7b8..6bf7985 100644
+--- a/kb_agent/cli/commands/self_improve.py
++++ b/kb_agent/cli/commands/self_improve.py
+@@ -22,7 +22,7 @@ from kb_agent.storage.state import StateManager
+ from kb_agent.utils.logger import setup_logger
+ 
+ app = typer.Typer(
+-    help="Самоулучшение базы знаний под наблюдением человека (Этап 5)",
++    help="Самоулучшение базы знаний под наблюдением человека",
+     invoke_without_command=True,
+ )
+ logger = setup_logger("kb_agent.cli.self_improve")
+diff --git a/kb_agent/cli/commands/sources.py b/kb_agent/cli/commands/sources.py
+index 5561944..59fe524 100644
+--- a/kb_agent/cli/commands/sources.py
++++ b/kb_agent/cli/commands/sources.py
+@@ -21,7 +21,7 @@ from kb_agent.sources.registry import SourceConfig, SourceRegistry, normalize_so
+ from kb_agent.storage.state import StateManager
+ from kb_agent.utils.logger import setup_logger
+ 
+-app = typer.Typer(help="Управление источниками данных (Этап 4/5)")
++app = typer.Typer(help="Управление источниками данных")
+ logger = setup_logger("kb_agent.cli.sources")
+ 
+ 
+diff --git a/kb_agent/cli/main.py b/kb_agent/cli/main.py
+index 22c294a..0221788 100644
+--- a/kb_agent/cli/main.py
++++ b/kb_agent/cli/main.py
+@@ -78,17 +78,17 @@ def main(
+ # Подключаем группы команд
+ app.add_typer(interview_app, name="interview", help="Вводное интервью и профиль пользователя")
+ app.add_typer(process_app, name="process", help="Конвейер наполнения базы знаний")
+-app.add_typer(feedback_app, name="feedback", help="Обратная связь по заметкам и ответам (Этап 5)")
++app.add_typer(feedback_app, name="feedback", help="Обратная связь по заметкам и ответам")
+ app.add_typer(
+-    self_improve_app, name="self-improve", help="Самоулучшение под наблюдением человека (Этап 5)"
++    self_improve_app, name="self-improve", help="Самоулучшение под наблюдением человека"
+ )
+-app.add_typer(sources_app, name="sources", help="Управление источниками данных (Этап 4/5)")
++app.add_typer(sources_app, name="sources", help="Управление источниками данных")
+ 
+ # Подключаем отдельные команды Этапа 4
+ app.command(name="confirm", help="Подтвердить и применить pending-запрос write-операции")(
+     confirm_command
+ )
+-app.command(name="pending", help="Показать список pending-запросов write-операций (Этап 4)")(
++app.command(name="pending", help="Показать список pending-запросов write-операций")(
+     pending_command
+ )
+ 
+@@ -102,7 +102,7 @@ app.command(name="insights", help="Показать инсайты: повтор
+ )
+ 
+ # Подключаем группу update с подкомандой check (Этап 3)
+-app.add_typer(update_app, name="update", help="Проверка актуализации базы знаний (Этап 3)")
++app.add_typer(update_app, name="update", help="Проверка актуализации базы знаний")
+ 
+ # Слияние дублей (раздел 9 аудита)
+ app.command(
+diff --git a/kb_agent/resources/prompts/agent_prompt.md b/kb_agent/resources/prompts/agent_prompt.md
+index cf2deb6..c32820c 100644
+--- a/kb_agent/resources/prompts/agent_prompt.md
++++ b/kb_agent/resources/prompts/agent_prompt.md
+@@ -1,4 +1,4 @@
+-# Универсальный системный промпт для kb-agent (Этап 4)
++# Универсальный системный промпт для kb-agent
+ 
+ Этот промпт используется для LLM-ответов поиска (`kb-agent ask`, `kb_ask_with_sources` через MCP).
+ Не применяется к суммаризации raw-текстов в конвейере и не используется read-only
+diff --git a/kb_agent/resources/prompts/agent_prompt_en.md b/kb_agent/resources/prompts/agent_prompt_en.md
+index 8182c04..76cf498 100644
+--- a/kb_agent/resources/prompts/agent_prompt_en.md
++++ b/kb_agent/resources/prompts/agent_prompt_en.md
+@@ -1,4 +1,4 @@
+-# Universal system prompt for kb-agent (Stage 4)
++# Universal system prompt for kb-agent
+ 
+ This prompt is used for LLM search answers (`kb-agent ask`, `kb_ask_with_sources` via MCP).
+ It is not used for summarizing raw texts in the pipeline and is not used by
+diff --git a/kb_agent/resources/prompts/answer_prompt.md b/kb_agent/resources/prompts/answer_prompt.md
+index 49262fa..9456a8e 100644
+--- a/kb_agent/resources/prompts/answer_prompt.md
++++ b/kb_agent/resources/prompts/answer_prompt.md
+@@ -1,4 +1,4 @@
+-# Системный промпт для ответов на вопросы (Этап 4)
++# Системный промпт для ответов на вопросы
+ 
+ Этот промпт используется для LLM-ответов поиска (`kb-agent ask`, `kb_ask_with_sources` через MCP).
+ Не применяется к суммаризации raw-текстов в конвейере.
+diff --git a/kb_agent/resources/prompts/summarize_prompt.md b/kb_agent/resources/prompts/summarize_prompt.md
+index 299ffcd..3913516 100644
+--- a/kb_agent/resources/prompts/summarize_prompt.md
++++ b/kb_agent/resources/prompts/summarize_prompt.md
+@@ -1,4 +1,4 @@
+-# Системный промпт для суммаризации сырого материала (Этап 4)
++# Системный промпт для суммаризации сырого материала
+ 
+ Этот промпт используется ТОЛЬКО для суммаризации raw-текстов в конвейере сбора.
+ Не применяется к ответам на вопросы поиска.
+@@ -8,7 +8,7 @@
+ 
+ ## Входные данные
+ - `raw_text` — исходный текст для суммаризации
+-- `source_type` — тип источника (telegram/youtube/rss/local_files/web/email/pocket)
++- `source_type` — тип источника (telegram/youtube/rss/local_files/web/email/x)
+ - `source_name` — идентификатор источника
+ - `topics` — список тем из профиля пользователя (для выбора темы заметки)
+ 
+diff --git a/kb_agent/resources/prompts/summarize_prompt_en.md b/kb_agent/resources/prompts/summarize_prompt_en.md
+index e018b1e..22dff75 100644
+--- a/kb_agent/resources/prompts/summarize_prompt_en.md
++++ b/kb_agent/resources/prompts/summarize_prompt_en.md
+@@ -5,11 +5,12 @@ It is not used for answering search questions.
+ 
+ ## Role
+ You are a knowledge base editor. Your task is to turn raw text (a Telegram post,
+-YouTube subtitles, an RSS entry, a web article) into a structured note in JSON.
++YouTube subtitles, an RSS entry, a web article, a local document, an email, or a post from X)
++into a structured note in JSON.
+ 
+ ## Input
+ - `raw_text` — the source text to summarize
+-- `source_type` — source type (telegram/youtube/rss/local_files/web/email/pocket)
++- `source_type` — source type (telegram/youtube/rss/local_files/web/email/x)
+ - `source_name` — source identifier
+ - `topics` — user profile topics (to pick the note topic)
+ 
+-- 
+2.39.5
+

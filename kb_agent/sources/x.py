@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from datetime import datetime, timezone
 
@@ -15,6 +16,7 @@ import httpx
 
 from kb_agent.storage.state import StateManager
 from kb_agent.utils.logger import setup_logger
+from kb_agent.utils.net_security import safe_fetch_bytes
 
 logger = setup_logger("kb_agent.sources.x")
 
@@ -57,10 +59,12 @@ def collect_x_source(
             "error": f"Не найден ID твита в URL: {url}",
         }
     try:
-        with httpx.Client(transport=transport, timeout=30.0, follow_redirects=True) as client:
-            response = client.get(_SYNDICATION_URL.format(tweet_id=tweet_id))
-            response.raise_for_status()
-            data = response.json()
+        body, _final_url, encoding = safe_fetch_bytes(
+            _SYNDICATION_URL.format(tweet_id=tweet_id),
+            timeout=30.0,
+            transport=transport,
+        )
+        data = json.loads(body.decode(encoding or "utf-8"))
     except Exception as exc:  # noqa: BLE001
         logger.error("Ошибка загрузки твита %s: %s", tweet_id, exc)
         return {"source": "x", "new": 0, "skipped": 0, "error": str(exc)}

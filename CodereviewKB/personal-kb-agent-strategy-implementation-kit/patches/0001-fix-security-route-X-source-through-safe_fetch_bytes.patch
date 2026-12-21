@@ -1,0 +1,50 @@
+From 239ccaff70fc29bdc897c02d5e649bd33b96280f Mon Sep 17 00:00:00 2001
+From: KB Agent Maintainer <maintainer@local>
+Date: Mon, 21 Dec 2026 20:26:23 +0000
+Subject: [PATCH 1/6] fix(security): route X source through safe_fetch_bytes
+ SSRF guard
+
+---
+ kb_agent/sources/x.py | 12 ++++++++----
+ 1 file changed, 8 insertions(+), 4 deletions(-)
+
+diff --git a/kb_agent/sources/x.py b/kb_agent/sources/x.py
+index 496537a..1563c3e 100644
+--- a/kb_agent/sources/x.py
++++ b/kb_agent/sources/x.py
+@@ -8,6 +8,7 @@
+ from __future__ import annotations
+ 
+ import hashlib
++import json
+ import re
+ from datetime import datetime, timezone
+ 
+@@ -15,6 +16,7 @@ import httpx
+ 
+ from kb_agent.storage.state import StateManager
+ from kb_agent.utils.logger import setup_logger
++from kb_agent.utils.net_security import safe_fetch_bytes
+ 
+ logger = setup_logger("kb_agent.sources.x")
+ 
+@@ -57,10 +59,12 @@ def collect_x_source(
+             "error": f"Не найден ID твита в URL: {url}",
+         }
+     try:
+-        with httpx.Client(transport=transport, timeout=30.0, follow_redirects=True) as client:
+-            response = client.get(_SYNDICATION_URL.format(tweet_id=tweet_id))
+-            response.raise_for_status()
+-            data = response.json()
++        body, _final_url, encoding = safe_fetch_bytes(
++            _SYNDICATION_URL.format(tweet_id=tweet_id),
++            timeout=30.0,
++            transport=transport,
++        )
++        data = json.loads(body.decode(encoding or "utf-8"))
+     except Exception as exc:  # noqa: BLE001
+         logger.error("Ошибка загрузки твита %s: %s", tweet_id, exc)
+         return {"source": "x", "new": 0, "skipped": 0, "error": str(exc)}
+-- 
+2.39.5
+

@@ -1,0 +1,102 @@
+From 119eb40817f481a3439b4f0df003ad06f5f7a057 Mon Sep 17 00:00:00 2001
+From: KB Agent Maintainer <maintainer@local>
+Date: Mon, 21 Dec 2026 20:26:23 +0000
+Subject: [PATCH 3/6] fix(mcp): offload synchronous MCP tool execution to
+ dedicated worker thread
+
+---
+ kb_agent/agents/mcp_server.py | 32 +++++++++++++++++++++++++++-----
+ kb_agent/storage/state.py     |  2 +-
+ 2 files changed, 28 insertions(+), 6 deletions(-)
+
+diff --git a/kb_agent/agents/mcp_server.py b/kb_agent/agents/mcp_server.py
+index 37a73e3..5114c18 100644
+--- a/kb_agent/agents/mcp_server.py
++++ b/kb_agent/agents/mcp_server.py
+@@ -18,6 +18,7 @@ import json
+ import threading
+ import time
+ from collections import defaultdict
++from concurrent.futures import ThreadPoolExecutor
+ from typing import Any
+ 
+ from mcp.server import Server
+@@ -75,6 +76,7 @@ class _Runtime:
+         self._key: tuple | None = None
+         self._embedding_engine: EmbeddingEngine | None = None
+         self._reranker: Any = None
++        self._executor: ThreadPoolExecutor | None = None
+ 
+     @staticmethod
+     def _config_key(config: AppConfig) -> tuple:
+@@ -125,6 +127,15 @@ class _Runtime:
+                 self._reranker = Reranker(config=config)
+             return self._reranker
+ 
++    def get_executor(self) -> ThreadPoolExecutor:
++        """Возвращает выделенный однопоточный executor для сериализации SQLite без блокировки event loop."""
++        with self._lock:
++            if self._executor is None:
++                self._executor = ThreadPoolExecutor(
++                    max_workers=1, thread_name_prefix="kb-mcp-worker"
++                )
++            return self._executor
++
+     def _close_locked(self) -> None:
+         if self._state is not None:
+             self._state.close()
+@@ -136,9 +147,13 @@ class _Runtime:
+         self._reranker = None
+ 
+     def close(self) -> None:
+-        """Закрывает соединение с БД (вызывается при завершении сервера)."""
++        """Закрывает соединение с БД и пул потоков (вызывается при завершении сервера)."""
+         with self._lock:
++            executor = self._executor
++            self._executor = None
+             self._close_locked()
++        if executor is not None:
++            executor.shutdown(wait=False)
+ 
+ 
+ _runtime = _Runtime()
+@@ -1017,12 +1032,19 @@ def _search_item_from_hit(hit: dict, relevance_reason: str) -> SearchItem:
+ 
+ @app.call_tool()
+ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
+-    """Вызов инструмента.
++    """Вызов инструмента без блокировки asyncio event loop.
+ 
+-    Возвращает либо CallToolResult (ошибки), либо словарь со структурированным
+-    контентом (сервер MCP обернёт его в CallToolResult со structuredContent),
+-    либо список TextContent.
++    Синхронные операции SQLite, HTTP, LLM и ML-инференса выполняются в выделенном
++    однопоточном worker-потоке (_runtime.get_executor()).
+     """
++    loop = asyncio.get_running_loop()
++    return await loop.run_in_executor(
++        _runtime.get_executor(), _call_tool_sync, name, arguments
++    )
++
++
++def _call_tool_sync(name: str, arguments: dict[str, Any] | None) -> Any:
++    """Синхронная реализация диспетчера MCP-инструментов."""
+     if arguments is None:
+         arguments = {}
+ 
+diff --git a/kb_agent/storage/state.py b/kb_agent/storage/state.py
+index ee5fb35..1611bd5 100644
+--- a/kb_agent/storage/state.py
++++ b/kb_agent/storage/state.py
+@@ -547,7 +547,7 @@ class StateManager:
+ 
+     def connect(self) -> sqlite3.Connection:
+         if self._conn is None:
+-            self._conn = sqlite3.connect(str(self.db_path))
++            self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
+             self._conn.row_factory = sqlite3.Row
+             self._conn.execute("PRAGMA foreign_keys = ON")
+             self._conn.execute("PRAGMA journal_mode = WAL")
+-- 
+2.39.5
+
