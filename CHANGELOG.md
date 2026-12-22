@@ -5,6 +5,18 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект следует [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.5.0] - 2026-12-22
+
+### Модульное ядро (Modular Core)
+- **B1:** `kb_agent/storage/state.py` разбит на доменные репозитории `kb_agent/storage/repos/*` (queue, notes, embeddings, graph, memory, prompts, meta) с тонким фасадом `StateManager` для обратной совместимости
+- **B2:** `kb_agent/agents/mcp_server.py` разбит на пакет `kb_agent/agents/mcp/*` с декларативным реестром `@register_tool`, `runtime.py`, `registry.py`, `server.py`
+- **B3:** Быстрый векторный поиск — эмбеддинги как BLOB (float32), двухфазная загрузка, таблица `note_chunks` с чанкингом, кэш эмбеддингов памяти (`agent_memories.embedding_blob`)
+- **B4:** `kb_agent/resources/prompts/` — единственный источник дефолтных промптов; `config/prompts/` — опциональные оверрайды; `cli/commands/p3.py` разбит на `digest.py`, `graph.py`, `metrics.py`
+
+### Гигиена репозитория (Chore)
+- Удалены артефакты код-ревью `CodereviewKB/` из git-дерева, архивированы в `docs/archive/` (HYG-01/A2)
+- Исправлены регрессии ruff (42 ошибки) и mypy (11 ошибок) после рефакторинга B1–B3
+
 ## [0.4.1] - 2026-12-21
 
 ### Безопасность (Security)
