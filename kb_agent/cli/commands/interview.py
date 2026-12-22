@@ -48,7 +48,7 @@ def interview_init() -> None:
     finally:
         state.close()
 
-    typer.echo("База знаний готова к наполнению (Этап 2).")
+    typer.echo("База знаний готова к наполнению.")
 
 
 @app.command("status")

@@ -317,7 +317,7 @@ class VaultSynchronizer:
         """Рекурсивная синхронизация с интервалом (Ctrl+C для остановки)."""
         import time
 
-        logger.info("Режим наблюдения за vault: %s (интервал %dс)", self.vault_dir, interval)
+        logger.info("Режим наблюдения за vault: %s (интервал %d с)", self.vault_dir, interval)
         try:
             while True:
                 stats = self.sync()

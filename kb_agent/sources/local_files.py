@@ -34,7 +34,7 @@ IGNORED_DIRS = {
     ".mypy_cache",
     ".ruff_cache",
     ".pytest_cache",
-    "Arхив",
+    "Архив",
     "Архив",
     ".trash",
 }
@@ -227,7 +227,7 @@ def watch_local_files_source(
         logger.error("Директория не найдена: %s", root)
         return 0
 
-    logger.info("Режим наблюдения за %s (интервал %sс)", root, interval)
+    logger.info("Режим наблюдения за %s (интервал %s с)", root, interval)
     iterations = 0
     try:
         while True:
