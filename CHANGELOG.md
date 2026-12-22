@@ -5,6 +5,21 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект следует [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.5.5] - 2026-12-22
+
+### MCP 2.0 / Agent-First (Трек C)
+- **C1:** 7 нативных MCP Resources (kb://profile, kb://moc, kb://digests/latest,
+  kb://metrics, kb://notes/{id}, kb://topics/{topic}, kb://sessions/{id})
+  с проверкой приватности и обёрткой <untrusted_note>
+- **C2:** 4 встроенных MCP Prompts (kb_brief, kb_compare_positions,
+  kb_find_gaps, kb_literature_review) на RU/EN
+- **C3:** kb_context_pack — агрегированный контекст за 1 MCP-вызов с
+  бюджетом токенов, дедупликацией и защитой от приватных данных
+- **C4:** Инструменты агентской записи (kb_draft_note, kb_append_to_note,
+  kb_link_notes, kb_ingest_url) с path-traversal и SSRF защитой
+- **C5:** Миграция v35 — namespace, agent_id, source_note_ids в
+  agent_memories для изоляции памяти между агентами
+
 ## [0.5.0] - 2026-12-22
 
 ### Модульное ядро (Modular Core)
