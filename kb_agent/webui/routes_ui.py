@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 
 from kb_agent.storage.state import StateManager
@@ -20,8 +20,9 @@ from kb_agent.storage.state import StateManager
 router = APIRouter()
 
 
-def _fresh_state(db_path: str) -> StateManager:
-    """Новый StateManager на запрос."""
+def _fresh_state(request: Request) -> StateManager:
+    """Новый StateManager на запрос (db_path из состояния приложения)."""
+    db_path = request.app.state.kb_db_path
     return StateManager(Path(db_path))
 
 
@@ -62,9 +63,9 @@ a:hover{{text-decoration:underline}}
 
 
 @router.get("/", response_class=HTMLResponse)
-def index(db_path: str, q: str = Query(default="")) -> Any:
+def index(request: Request, q: str = Query(default="")) -> Any:
     """Главная страница со списком заметок и поиском."""
-    state_obj = _fresh_state(db_path)
+    state_obj = _fresh_state(request)
     try:
         if q.strip():
             notes = state_obj.search(q, limit=20, include_private=False)
@@ -100,9 +101,9 @@ def index(db_path: str, q: str = Query(default="")) -> Any:
 
 
 @router.get("/notes/{note_id}", response_class=HTMLResponse)
-def note_page(db_path: str, note_id: str) -> Any:
+def note_page(request: Request, note_id: str) -> Any:
     """HTML-страница заметки с Markdown-рендером, связями, виджетом оценки."""
-    state_obj = _fresh_state(db_path)
+    state_obj = _fresh_state(request)
     try:
         note = state_obj.get_note(note_id)
     finally:
@@ -151,9 +152,9 @@ def note_page(db_path: str, note_id: str) -> Any:
 
 
 @router.get("/pending", response_class=HTMLResponse)
-def pending_page(db_path: str) -> Any:
+def pending_page(request: Request) -> Any:
     """Страница ожидающих подтверждений (pending_changes)."""
-    state_obj = _fresh_state(db_path)
+    state_obj = _fresh_state(request)
     try:
         rows = (
             state_obj.db.connect()

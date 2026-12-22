@@ -63,15 +63,6 @@ def create_app(config: AppConfig | None = None, state: StateManager | None = Non
     app.include_router(api_router)
     app.include_router(ui_router)
 
-    # Передаём db_path в маршруты через state.
-    @api_router.get("/api/_db_path")
-    def _db_path() -> Any:
-        return {"db_path": db_path}
-
-    @ui_router.get("/ui/_db_path")
-    def _ui_db_path() -> Any:
-        return {"db_path": db_path}
-
     return app
 
 

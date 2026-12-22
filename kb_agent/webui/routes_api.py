@@ -30,8 +30,9 @@ logger = setup_logger("kb_agent.webui.routes_api")
 router = APIRouter()
 
 
-def _fresh_state(db_path: str) -> StateManager:
-    """Новый StateManager на запрос."""
+def _fresh_state(request: Request) -> StateManager:
+    """Новый StateManager на запрос (db_path из состояния приложения)."""
+    db_path = request.app.state.kb_db_path
     return StateManager(Path(db_path))
 
 
@@ -39,8 +40,8 @@ def _fresh_state(db_path: str) -> StateManager:
 
 
 @router.get("/api/health")
-def api_health(db_path: str) -> Any:
-    fresh_state = _fresh_state(db_path)
+def api_health(request: Request) -> Any:
+    fresh_state = _fresh_state(request)
     try:
         return get_metrics(fresh_state)
     finally:
@@ -52,11 +53,11 @@ def api_health(db_path: str) -> Any:
 
 @router.get("/api/search")
 def api_search(
-    db_path: str,
+    request: Request,
     q: str = Query(default=""),
     limit: int = Query(default=20, ge=1, le=100),
 ) -> Any:
-    fresh_state = _fresh_state(db_path)
+    fresh_state = _fresh_state(request)
     try:
         rows = fresh_state.search(q, limit=limit, include_private=False) if q.strip() else []
     finally:
@@ -80,8 +81,8 @@ def api_search(
 
 
 @router.get("/api/notes/{note_id}")
-def api_note(db_path: str, note_id: str) -> Any:
-    fresh_state = _fresh_state(db_path)
+def api_note(request: Request, note_id: str) -> Any:
+    fresh_state = _fresh_state(request)
     try:
         note = fresh_state.get_note(note_id)
     finally:
@@ -95,9 +96,9 @@ def api_note(db_path: str, note_id: str) -> Any:
 
 
 @router.get("/api/pending")
-def api_pending(db_path: str) -> Any:
+def api_pending(request: Request) -> Any:
     """Список активных pending_changes."""
-    fresh_state = _fresh_state(db_path)
+    fresh_state = _fresh_state(request)
     try:
         rows = (
             fresh_state.db.connect()
@@ -134,19 +135,17 @@ def api_pending(db_path: str) -> Any:
 
 @router.post("/api/pending/{change_id}/approve")
 def api_pending_approve(
-    db_path: str,
-    change_id: str,
     request: Request,
+    change_id: str,
     csrf_token: str | None = None,
 ) -> Any:
     """Подтверждает pending-запрос через PendingManager.confirm_change."""
     if not verify_csrf_token(request, csrf_token):
         raise HTTPException(status_code=403, detail="Invalid CSRF token")
 
-    fresh_state = _fresh_state(db_path)
+    fresh_state = _fresh_state(request)
     try:
         pm = PendingManager(fresh_state)
-        # Проверяем, что запрос существует и в статусе pending.
         row = (
             fresh_state.db.connect()
             .execute(
@@ -173,16 +172,15 @@ def api_pending_approve(
 
 @router.post("/api/pending/{change_id}/reject")
 def api_pending_reject(
-    db_path: str,
-    change_id: str,
     request: Request,
+    change_id: str,
     csrf_token: str | None = None,
 ) -> Any:
     """Отклоняет pending-запрос через PendingManager.reject_change."""
     if not verify_csrf_token(request, csrf_token):
         raise HTTPException(status_code=403, detail="Invalid CSRF token")
 
-    fresh_state = _fresh_state(db_path)
+    fresh_state = _fresh_state(request)
     try:
         pm = PendingManager(fresh_state)
         row = (
@@ -214,9 +212,8 @@ def api_pending_reject(
 
 @router.post("/api/notes/{note_id}/feedback")
 def api_note_feedback(
-    db_path: str,
-    note_id: str,
     request: Request,
+    note_id: str,
     csrf_token: str | None = None,
     score: int = Query(default=..., ge=1, le=5),
     comment: str = Query(default=""),
@@ -225,7 +222,7 @@ def api_note_feedback(
     if not verify_csrf_token(request, csrf_token):
         raise HTTPException(status_code=403, detail="Invalid CSRF token")
 
-    fresh_state = _fresh_state(db_path)
+    fresh_state = _fresh_state(request)
     try:
         note = fresh_state.get_note(note_id)
         if note is None:
@@ -241,21 +238,19 @@ def api_note_feedback(
 
 @router.get("/api/graph")
 def api_graph(
-    db_path: str,
+    request: Request,
     topic: str | None = Query(default=None),
     limit: int = Query(default=200, ge=1, le=500),
 ) -> Any:
     """Подграф знаний (nodes/edges) для интерактивной визуализации."""
-    fresh_state = _fresh_state(db_path)
+    fresh_state = _fresh_state(request)
     try:
-        # Используем существующий build_graph из core.graph.
         from kb_agent.core.graph import build_graph
 
         graph = build_graph(fresh_state)
     finally:
         fresh_state.close()
 
-    # Фильтруем по теме если specified.
     nodes = graph.get("nodes", [])
     edges = graph.get("edges", [])
 
@@ -274,9 +269,9 @@ def api_graph(
 
 
 @router.get("/api/stats/llm")
-def api_stats_llm(db_path: str) -> Any:
+def api_stats_llm(request: Request) -> Any:
     """Агрегаты из generation_log: вызовы, ошибки, латентность, токены по дням и моделям."""
-    fresh_state = _fresh_state(db_path)
+    fresh_state = _fresh_state(request)
     try:
         rows = (
             fresh_state.db.connect()
