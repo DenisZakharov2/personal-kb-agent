@@ -144,6 +144,33 @@ def _migrate_v35_agent_memory_namespaces(conn: sqlite3.Connection) -> None:
     logger.info("Миграция v35: namespace, agent_id, source_note_ids в agent_memories")
 
 
+def _migrate_v36_vault_sync_state(conn: sqlite3.Connection) -> None:
+    """Таблица vault_sync_state для двусторонней синхронизации с Obsidian (Трек D1).
+
+    Хранит состояние каждого файла vault: относительный путь, note_id,
+    mtime_ns, sha256 и время последней синхронизации. Используется
+    VaultSynchronizer для инкрементального обхода vault.
+    """
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS vault_sync_state (
+                file_path TEXT PRIMARY KEY,
+                note_id TEXT,
+                mtime_ns INTEGER NOT NULL,
+                sha256 TEXT NOT NULL,
+                last_synced_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            """
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    logger.info("Миграция v36: таблица vault_sync_state")
+
+
 _SCHEMA: list[tuple[int, str | object]] = [
     (
         1,
@@ -604,6 +631,10 @@ _SCHEMA: list[tuple[int, str | object]] = [
     (
         35,
         _migrate_v35_agent_memory_namespaces,
+    ),
+    (
+        36,
+        _migrate_v36_vault_sync_state,
     ),
 ]
 
