@@ -9,6 +9,7 @@ OpenAI-совместимые endpoint /embeddings (ollama/openai/custom).
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -389,6 +390,250 @@ class EmbeddingEngine:
             )
         combined.sort(key=lambda item: (-float(item["score"]), str(item["note_id"])))
         return combined[:limit]
+
+    # ------------------------------------------------------------------ chunking
+    def chunk_text(
+        self,
+        text: str,
+        *,
+        min_chunk_chars: int = 1600,
+        max_chunk_chars: int = 2200,
+        overlap_chars: int = 300,
+    ) -> list[tuple[int, str, int, int]]:
+        """Разбивает текст на чанки для точного RAG по длинным документам.
+
+        Возвращает список ``(chunk_index, chunk_text, char_start, char_end)``.
+
+        Правила:
+        - Если текст короче ``min_chunk_chars`` — один чанк (весь текст).
+        - Иначе разбиваем по абзацам/предложениям на чанки
+          ``min_chunk_chars``–``max_chunk_chars`` символов с перекрытием
+          ``overlap_chars``.
+        """
+        if not text.strip():
+            return []
+        text = text.strip()
+        if len(text) <= min_chunk_chars:
+            return [(0, text, 0, len(text))]
+
+        # Разбиваем на абзацы (пустая строка между ними)
+        paragraphs = re.split(r"\n\s*\n", text)
+        chunks: list[tuple[int, str, int, int]] = []
+        idx = 0
+        current = ""
+        current_start = 0
+        pos = 0  # абсолютная позиция в исходном тексте
+
+        for para in paragraphs:
+            para = para.strip()
+            if not para:
+                continue
+            para_len = len(para)
+            # Если текущий чанк + абзац превышает max — сохраняем текущий и начинаем новый
+            if current and len(current) + 1 + para_len > max_chunk_chars:
+                chunks.append((idx, current, current_start, pos))
+                idx += 1
+                # Перекрытие: берём конец предыдущего чанка как начало нового
+                overlap = current[-overlap_chars:] if overlap_chars > 0 else ""
+                current = overlap + " " + para if overlap else para
+                current_start = pos - len(overlap) if overlap else pos
+                pos += len(para) + 1
+                continue
+            if not current:
+                current = para
+                current_start = pos
+            else:
+                current = current + "\n\n" + para
+            pos += len(para) + 2  # +2 за \n\n
+
+        if current:
+            chunks.append((idx, current, current_start, pos))
+
+        return chunks
+
+    def chunk_and_embed_note(
+        self,
+        state: StateManager,
+        note_id: str,
+        content: str | None = None,
+    ) -> int:
+        """Разбивает заметку на чанки, считает эмбеддинги и сохраняет в ``note_chunks``.
+
+        Возвращает количество созданных чанков.
+        """
+        if content is None:
+            note = state.get_note(note_id)
+            if note is None:
+                return 0
+            content = note.get("content") or ""
+
+        chunks = self.chunk_text(content)
+        if not chunks:
+            return 0
+
+        chunk_rows: list[tuple[int, str, bytes, str, int, int, int]] = []
+        for chunk_index, chunk_text_val, char_start, char_end in chunks:
+            result = self.embed(chunk_text_val)
+            if result is None:
+                continue
+            from kb_agent.core.vector_math import pack_vector
+
+            embedding_blob = pack_vector(result.embedding)
+            chunk_rows.append(
+                (
+                    chunk_index,
+                    chunk_text_val,
+                    embedding_blob,
+                    result.model,
+                    result.dimension,
+                    char_start,
+                    char_end,
+                )
+            )
+
+        if not chunk_rows:
+            return 0
+
+        state.embeddings.save_note_chunks(note_id, chunk_rows)
+        return len(chunk_rows)
+
+    def semantic_search_chunks(
+        self,
+        state: StateManager,
+        query: str,
+        limit: int = 10,
+        min_similarity: float = 0.3,
+        include_private: bool = True,
+    ) -> list[dict]:
+        """Семантический поиск по чанкам ``note_chunks`` с агрегацией по заметке.
+
+        Алгоритм (согласно ТЗ B3):
+        1. Находим top-limit*4 чанков по косинусному сходству.
+        2. Группируем по note_id: скор заметки = 0.8·max_chunk + 0.2·second_chunk
+           (или max, если чанк один).
+        3. Возвращаем top-limit заметок с ``best_chunk_text``.
+        """
+        result = self.embed(query)
+        if result is None:
+            return []
+
+        conn = state.db.connect()
+        conditions: list[str] = []
+        params: list[object] = []
+        if not include_private:
+            conditions.append("(COALESCE(n.is_private, 0) = 0)")
+        conditions.append("(COALESCE(n.is_archived, 0) = 0)")
+        where_clause = "WHERE " + " AND ".join(conditions)
+
+        # Читаем все чанки с эмбеддингами (фильтр по приватности/архиву через notes)
+        chunk_rows = conn.execute(
+            f"""
+            SELECT c.chunk_id, c.note_id, c.chunk_index, c.text, c.char_start, c.char_end,
+                   c.embedding_blob, c.model, c.dimension
+            FROM note_chunks c
+            JOIN notes n ON n.note_id = c.note_id
+            {where_clause}
+            """,
+            params,
+        ).fetchall()
+
+        if not chunk_rows:
+            return []
+
+        from kb_agent.core.vector_math import cosine_scores_matrix, unpack_vector
+
+        vectors: list[bytes] = []
+        chunk_infos: list[dict] = []
+        dims = set()
+        for row in chunk_rows:
+            blob = row["embedding_blob"]
+            if blob is None:
+                continue
+            vectors.append(bytes(blob))
+            chunk_infos.append(
+                {
+                    "chunk_id": row["chunk_id"],
+                    "note_id": row["note_id"],
+                    "chunk_index": row["chunk_index"],
+                    "text": row["text"],
+                    "char_start": row["char_start"],
+                    "char_end": row["char_end"],
+                    "model": row["model"],
+                }
+            )
+            dims.add(int(row["dimension"] or 384))
+
+        if not vectors:
+            return []
+
+        dim = max(dims)  # все векторы должны быть одной размерности
+        scores = cosine_scores_matrix(vectors, result.embedding, dim)
+
+        # Собираем scored чанки
+        scored_chunks: list[tuple[float, dict]] = []
+        for info, sim in zip(chunk_infos, scores):
+            if sim >= min_similarity:
+                scored_chunks.append((sim, info))
+
+        if not scored_chunks:
+            return []
+
+        scored_chunks.sort(key=lambda x: x[0], reverse=True)
+        top_chunks = scored_chunks[: limit * 4]
+
+        # Агрегация по note_id
+        note_best: dict[str, list[tuple[float, dict]]] = {}
+        for sim, info in top_chunks:
+            nid = info["note_id"]
+            note_best.setdefault(nid, []).append((sim, info))
+
+        note_scores: list[tuple[float, str, dict]] = []
+        for nid, chunks in note_best.items():
+            chunks.sort(key=lambda x: x[0], reverse=True)
+            max_sim = chunks[0][0]
+            second_sim = chunks[1][0] if len(chunks) > 1 else 0.0
+            combined = 0.8 * max_sim + 0.2 * second_sim
+            best_chunk = chunks[0][1]
+            note_scores.append((combined, nid, best_chunk))
+
+        note_scores.sort(key=lambda x: x[0], reverse=True)
+        top_notes = note_scores[:limit]
+
+        top: list[dict] = []
+        for sim, nid, best_chunk in top_notes:
+            note_row = conn.execute(
+                """
+                SELECT note_id, title, tags, topic, source_id,
+                       canonical_url, file_path, content, key_claims, confidence
+                FROM notes WHERE note_id = ?
+                """,
+                (nid,),
+            ).fetchone()
+            if note_row is None:
+                continue
+            top.append(
+                {
+                    "note_id": note_row["note_id"],
+                    "title": note_row["title"],
+                    "tags": note_row["tags"],
+                    "topic": note_row["topic"],
+                    "content": note_row["content"],
+                    "similarity": round(sim, 4),
+                    "source_id": note_row["source_id"],
+                    "canonical_url": note_row["canonical_url"],
+                    "file_path": note_row["file_path"],
+                    "model": best_chunk.get("model", ""),
+                    "key_claims": note_row["key_claims"],
+                    "confidence": note_row["confidence"],
+                    "best_chunk_text": best_chunk["text"],
+                    "best_chunk_index": best_chunk["chunk_index"],
+                }
+            )
+        for item in top:
+            item["entities"] = [
+                e["name"] for e in state.graph.get_note_facts(str(item["note_id"]))["entities"]
+            ]
+        return top
 
     def is_available(self) -> bool:
         """Возвращает True, если движок эмбеддингов доступен."""

@@ -27,6 +27,9 @@ class MemoryRepository:
         session_id: str | None = None,
         source: str = "agent",
         ttl_days: int | None = None,
+        *,
+        embedding_blob: bytes | None = None,
+        embedding_model: str | None = None,
     ) -> str:
         """Сохраняет факт в agent_memories (+ memories_fts). Возвращает memory_id."""
         conn = self.db.connect()
@@ -40,10 +43,22 @@ class MemoryRepository:
         conn.execute(
             """
             INSERT INTO agent_memories
-                (memory_id, content, tags, importance, session_id, source, ttl_days, expires_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                (memory_id, content, tags, importance, session_id, source, ttl_days, expires_at,
+                 embedding_blob, embedding_model)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (memory_id, content, tags, importance, session_id, source, ttl_days, expires_at),
+            (
+                memory_id,
+                content,
+                tags,
+                importance,
+                session_id,
+                source,
+                ttl_days,
+                expires_at,
+                embedding_blob,
+                embedding_model,
+            ),
         )
         conn.execute(
             "INSERT INTO memories_fts (memory_id, content, tags) VALUES (?, ?, ?)",

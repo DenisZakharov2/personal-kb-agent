@@ -1,15 +1,17 @@
 """EmbeddingRepository — таблицы ``note_embeddings`` и ``note_chunks`` (Трек B1/B3).
 
-Методы: save/get/list/delete_embedding, semantic_search.
-В Трeке B3 добавляется хранение ``embedding_blob`` (BLOB) и таблица ``note_chunks``.
+Методы: save/get/list/delete_embedding, save/get/delete_note_chunks, semantic_search.
+В Трек B3 добавляется хранение ``embedding_blob`` (BLOB) и таблица ``note_chunks``
+с быстрым векторным поиском (numpy или fallback array('f')).
 """
 
 from __future__ import annotations
 
 import json
-import math
+from array import array
 from typing import Any
 
+from kb_agent.core.vector_math import cosine_scores_matrix, pack_vector, unpack_vector
 from kb_agent.storage.db import Database
 
 
@@ -25,25 +27,37 @@ class EmbeddingRepository:
         model: str,
         dimension: int,
     ) -> None:
-        """Сохраняет или обновляет эмбеддинг заметки (JSON в колонке embedding)."""
+        """Сохраняет или обновляет эмбеддинг заметки.
+
+        Пишет и JSON (для обратной совместимости с legacy-кодом), и
+        ``embedding_blob`` (L2-нормализованный float32 BLOB для быстрого поиска).
+        """
         conn = self.db.connect()
         embedding_json = json.dumps(embedding)
+        embedding_blob = pack_vector(embedding)
         conn.execute(
             """
-            INSERT INTO note_embeddings (note_id, embedding, model, dimension, updated_at)
-            VALUES (?, ?, ?, ?, datetime('now'))
+            INSERT INTO note_embeddings (note_id, embedding, model, dimension, embedding_blob, updated_at)
+            VALUES (?, ?, ?, ?, ?, datetime('now'))
             ON CONFLICT(note_id) DO UPDATE SET
                 embedding = excluded.embedding,
                 model = excluded.model,
                 dimension = excluded.dimension,
+                embedding_blob = excluded.embedding_blob,
                 updated_at = datetime('now')
             """,
-            (note_id, embedding_json, model, dimension),
+            (note_id, embedding_json, model, dimension, embedding_blob),
         )
         conn.commit()
 
     # ---------------------------------------------------------------- get
     def get_embedding(self, note_id: str) -> list[float] | None:
+        """Возвращает эмбеддинг заметки.
+
+        Читает исходный (не-нормализованный) вектор из JSON-колонки
+        ``embedding`` для обратной совместимости. Для быстрого семантического
+        поиска используется ``embedding_blob`` (см. ``semantic_search``).
+        """
         conn = self.db.connect()
         row = conn.execute(
             "SELECT embedding FROM note_embeddings WHERE note_id = ?",
@@ -51,7 +65,10 @@ class EmbeddingRepository:
         ).fetchone()
         if row is None:
             return None
-        return cast_list(json.loads(row["embedding"]))
+        json_val = row["embedding"]
+        if json_val is not None:
+            return cast_list(json.loads(json_val))
+        return None
 
     # --------------------------------------------------------------- list
     def list_embeddings(
@@ -62,7 +79,7 @@ class EmbeddingRepository:
         conn = self.db.connect()
         rows = conn.execute(
             """
-            SELECT note_id, embedding, model, dimension, created_at, updated_at
+            SELECT note_id, embedding, model, dimension, embedding_blob, created_at, updated_at
             FROM note_embeddings
             ORDER BY created_at DESC
             LIMIT ? OFFSET ?
@@ -78,6 +95,69 @@ class EmbeddingRepository:
         conn.commit()
         return cur.rowcount > 0
 
+    # --------------------------------------------------- note_chunks save
+    def save_note_chunks(
+        self,
+        note_id: str,
+        chunks: list[tuple[int, str, bytes, str, int, int, int]],
+    ) -> None:
+        """Сохраняет чанки заметки.
+
+        ``chunks`` — список кортежей:
+        (chunk_index, text, embedding_blob, model, dimension, char_start, char_end).
+        chunk_id формируется как ``f"{note_id}:{chunk_index}"``.
+        """
+        conn = self.db.connect()
+        conn.execute("DELETE FROM note_chunks WHERE note_id = ?", (note_id,))
+        rows = [
+            (
+                f"{note_id}:{idx}",
+                note_id,
+                idx,
+                text,
+                char_start,
+                char_end,
+                embedding_blob,
+                model,
+                dimension,
+            )
+            for idx, text, embedding_blob, model, dimension, char_start, char_end in chunks
+        ]
+        conn.executemany(
+            """
+            INSERT INTO note_chunks
+                (chunk_id, note_id, chunk_index, text, char_start, char_end,
+                 embedding_blob, model, dimension)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            rows,
+        )
+        conn.commit()
+
+    # --------------------------------------------------- note_chunks get
+    def get_note_chunks(
+        self, note_id: str, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        conn = self.db.connect()
+        rows = conn.execute(
+            """
+            SELECT chunk_id, note_id, chunk_index, text, char_start, char_end,
+                   embedding_blob, model, dimension, created_at
+            FROM note_chunks
+            WHERE note_id = ?
+            ORDER BY chunk_index
+            LIMIT ?
+            """,
+            (note_id, limit),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def delete_note_chunks(self, note_id: str) -> int:
+        conn = self.db.connect()
+        cur = conn.execute("DELETE FROM note_chunks WHERE note_id = ?", (note_id,))
+        conn.commit()
+        return cur.rowcount
+
     # ------------------------------------------------------- semantic search
     def semantic_search(
         self,
@@ -89,8 +169,9 @@ class EmbeddingRepository:
     ) -> list[dict[str, Any]]:
         """Семантический поиск заметок по косинусному сходству эмбеддингов.
 
-        Двухфазная выборка: сначала читаем только векторы (без n.content),
-        отбираем top-K note_id, и только затем подгружаем полный текст.
+        Двухфазная выборка: сначала читаем только ``embedding_blob`` (без
+        ``n.content``), отбираем top-K ``note_id`` через векторную математику,
+        и только затем подгружаем полный текст заметок.
         """
         conn = self.db.connect()
 
@@ -106,7 +187,7 @@ class EmbeddingRepository:
 
         emb_rows = conn.execute(
             f"""
-            SELECT e.note_id, e.embedding, e.model
+            SELECT e.note_id, e.embedding_blob, e.dimension
             FROM note_embeddings e
             JOIN notes n ON n.note_id = e.note_id
             {where_clause}
@@ -116,29 +197,37 @@ class EmbeddingRepository:
         if not emb_rows or limit <= 0:
             return []
 
-        na = math.sqrt(sum(x * x for x in query_embedding))
-        if na == 0.0:
+        vectors: list[bytes] = []
+        note_ids: list[str] = []
+        dims: dict[str, int] = {}
+        for row in emb_rows:
+            blob = row["embedding_blob"]
+            if blob is None:
+                # Legacy-запись без BLOB — пропускаем (или можно сделать ленивый fallback на JSON)
+                continue
+            vectors.append(bytes(blob))
+            note_ids.append(str(row["note_id"]))
+            dims[str(row["note_id"])] = int(row["dimension"] or 384)
+
+        if not vectors:
             return []
 
-        scored: list[tuple[float, str, str]] = []
-        for row in emb_rows:
-            stored = json.loads(row["embedding"])
-            nb = math.sqrt(sum(y * y for y in stored))
-            if nb == 0.0:
-                sim = 0.0
-            else:
-                dot = sum(x * y for x, y in zip(query_embedding, stored))
-                sim = dot / (na * nb)
-            if sim < min_similarity:
-                continue
-            scored.append((sim, str(row["note_id"]), str(row["model"] or "")))
+        # Все векторы должны иметь одинаковую размерность для numpy-матрицы.
+        # Берём размерность первого вектора.
+        dim = dims[note_ids[0]]
+        scores = cosine_scores_matrix(vectors, query_embedding, dim)
+
+        scored: list[tuple[float, str]] = []
+        for note_id, sim in zip(note_ids, scores):
+            if sim >= min_similarity:
+                scored.append((sim, note_id))
 
         if not scored:
             return []
 
         scored.sort(key=lambda item: item[0], reverse=True)
         top_scored = scored[:limit]
-        top_ids = [note_id for _, note_id, _ in top_scored]
+        top_ids = [note_id for _, note_id in top_scored]
         placeholders = ",".join("?" for _ in top_ids)
         note_rows = conn.execute(
             f"""
@@ -153,7 +242,7 @@ class EmbeddingRepository:
         notes_by_id = {str(r["note_id"]): r for r in note_rows}
 
         top: list[dict[str, Any]] = []
-        for sim, note_id, model_name in top_scored:
+        for sim, note_id in top_scored:
             note_row = notes_by_id.get(note_id)
             if note_row is None:
                 continue
@@ -168,7 +257,7 @@ class EmbeddingRepository:
                     "source_id": note_row["source_id"],
                     "canonical_url": note_row["canonical_url"],
                     "file_path": note_row["file_path"],
-                    "model": model_name,
+                    "model": "",
                     "key_claims": note_row["key_claims"],
                     "confidence": note_row["confidence"],
                 }

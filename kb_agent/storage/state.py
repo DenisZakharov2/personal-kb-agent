@@ -432,9 +432,13 @@ class StateManager:
         session_id: str | None = None,
         source: str = "agent",
         ttl_days: int | None = None,
+        *,
+        embedding_blob: bytes | None = None,
+        embedding_model: str | None = None,
     ) -> str:
         return self._memory().add_memory(
             content, tags, importance, session_id, source, ttl_days,
+            embedding_blob=embedding_blob, embedding_model=embedding_model,
         )
 
     def touch_session(self, session_id: str) -> None:
@@ -710,6 +714,21 @@ class StateManager:
             query_embedding, limit, min_similarity,
             include_archived, include_private,
         )
+
+    def save_note_chunks(
+        self,
+        note_id: str,
+        chunks: list[tuple[int, str, bytes, str, int, int, int]],
+    ) -> None:
+        self._embeddings().save_note_chunks(note_id, chunks)
+
+    def get_note_chunks(
+        self, note_id: str, limit: int = 100
+    ) -> list[dict]:
+        return self._embeddings().get_note_chunks(note_id, limit)
+
+    def delete_note_chunks(self, note_id: str) -> int:
+        return self._embeddings().delete_note_chunks(note_id)
 
     # =========================================================================
     # Вспомогательные аксессоры репозиториев

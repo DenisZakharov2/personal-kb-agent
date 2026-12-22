@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 from kb_agent.core.embeddings import EmbeddingEngine, _cosine_similarity
+from kb_agent.core.vector_math import cosine_scores_matrix, unpack_vector
 from kb_agent.processing.llm_client import LLMClient
 from kb_agent.storage.state import StateManager
 from kb_agent.utils.logger import setup_logger
@@ -39,13 +40,30 @@ class MemoryEngine:
         session_id: str | None = None,
         ttl_days: int | None = None,
     ) -> str:
-        """Сохраняет факт (session_id также обновляет метаданные сессии)."""
+        """Сохраняет факт (session_id также обновляет метаданные сессии).
+
+        Если доступен ``embedding_engine``, сразу считает
+        ``passage:``-эмбеддинг и кэширует ``embedding_blob`` в БД — чтобы
+        ``recall`` не пересчитывал эмбеддинги на лету.
+        """
+        embedding_blob: bytes | None = None
+        embedding_model: str | None = None
+        engine = self.embedding_engine
+        if engine is not None and engine.is_available():
+            result = engine.embed(content, is_query=False)
+            if result is not None:
+                from kb_agent.core.vector_math import pack_vector
+
+                embedding_blob = pack_vector(result.embedding)
+                embedding_model = result.model
         return self.state.add_memory(
             content=content,
             tags=",".join(tags or []),
             importance=importance,
             session_id=session_id,
             ttl_days=ttl_days,
+            embedding_blob=embedding_blob,
+            embedding_model=embedding_model,
         )
 
     def forget(self, memory_id: str) -> bool:
@@ -94,23 +112,82 @@ class MemoryEngine:
         if engine is not None and candidates and engine.is_available():
             query_result = engine.embed(query, is_query=True)
             if query_result is not None:
+                from kb_agent.core.vector_math import pack_vector
 
-                def _score(memory: dict) -> float:
-                    embedded = engine.embed(
-                        str(memory.get("content") or ""), is_query=False
-                    )
-                    cosine = (
-                        _cosine_similarity(query_result.embedding, embedded.embedding)
-                        if embedded is not None
-                        else 0.0
-                    )
-                    memory["semantic_score"] = round(max(0.0, cosine), 4)
-                    importance_norm = float(memory.get("importance") or 1) / 5.0
-                    return 0.7 * max(0.0, cosine) + 0.3 * importance_norm
+                query_blob = pack_vector(query_result.embedding)
 
-                ranked.sort(key=_score, reverse=True)
+                # Сначала пробуем использовать кэшированные embedding_blob из БД.
+                blobs: list[bytes] = []
+                idx_map: list[int] = []
+                for i, m in enumerate(ranked):
+                    blob = m.get("embedding_blob")
+                    if blob is not None:
+                        blobs.append(bytes(blob))
+                        idx_map.append(i)
+
+                if blobs:
+                    # Все эмбеддинги памяти имеют одинаковую размерность (384 для e5-small)
+                    dim = 384
+                    scores = cosine_scores_matrix(blobs, query_result.embedding, dim)
+                    for idx, sim in zip(idx_map, scores):
+                        memory = ranked[idx]
+                        memory["semantic_score"] = round(max(0.0, sim), 4)
+                        importance_norm = float(memory.get("importance") or 1) / 5.0
+                        memory["_final_score"] = (
+                            0.7 * max(0.0, sim) + 0.3 * importance_norm
+                        )
+                else:
+                    # Fallback для старых записей без embedding_blob — считаем на лету
+                    # и дописываем кэш в БД.
+                    def _score(memory: dict) -> float:
+                        embedded = engine.embed(
+                            str(memory.get("content") or ""), is_query=False
+                        )
+                        cosine = (
+                            _cosine_similarity(query_result.embedding, embedded.embedding)
+                            if embedded is not None
+                            else 0.0
+                        )
+                        memory["semantic_score"] = round(max(0.0, cosine), 4)
+                        importance_norm = float(memory.get("importance") or 1) / 5.0
+                        final = 0.7 * max(0.0, cosine) + 0.3 * importance_norm
+                        memory["_final_score"] = final
+                        # Дописываем кэш в БД для будущих вызовов
+                        try:
+                            from kb_agent.core.vector_math import pack_vector
+
+                            blob = pack_vector(embedded.embedding) if embedded is not None else None
+                            if blob is not None:
+                                self.state.add_memory(
+                                    content=str(memory.get("content") or ""),
+                                    tags=str(memory.get("tags") or ""),
+                                    importance=int(memory.get("importance") or 3),
+                                    session_id=memory.get("session_id"),
+                                    ttl_days=None,
+                                    embedding_blob=blob,
+                                    embedding_model=engine.model_name,
+                                )
+                        except Exception:  # noqa: BLE001
+                            pass
+                        return final
+
+                    ranked.sort(key=_score, reverse=True)
+                    if current_session_id:
+                        ranked.sort(
+                            key=lambda m: 0 if m.get("session_id") == current_session_id else 1
+                        )
+                    return ranked
+
+                for m in ranked:
+                    if "_final_score" not in m:
+                        m["_final_score"] = 0.0
+                ranked.sort(key=lambda m: m["_final_score"], reverse=True)
+
         if current_session_id:
             ranked.sort(key=lambda m: 0 if m.get("session_id") == current_session_id else 1)
+        # Удаляем вспомогательное поле перед возвратом
+        for m in ranked:
+            m.pop("_final_score", None)
         return ranked
 
     def summarize_session_if_needed(self, session_id: str, *, min_new_messages: int = 20) -> bool:

@@ -68,6 +68,52 @@ def _migrate_feedback_allow_zero(conn: sqlite3.Connection) -> None:
     logger.info("Миграция feedback: разрешён score = 0")
 
 
+def _migrate_v34_embedding_blob_and_note_chunks(conn: sqlite3.Connection) -> None:
+    """Добавляет BLOB-эмбеддинги, таблицу note_chunks и кэш эмбеддингов памяти.
+
+    Идемпотентна: повторный запуск не падает, если колонки/таблицы уже existen.
+    """
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        # 1. Добавляем embedding_blob в note_embeddings (если ещё нет)
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(note_embeddings)").fetchall()}
+        if "embedding_blob" not in cols:
+            conn.execute("ALTER TABLE note_embeddings ADD COLUMN embedding_blob BLOB")
+
+        # 2. Таблица note_chunks для точного RAG по длинным документам
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS note_chunks (
+                chunk_id TEXT PRIMARY KEY,
+                note_id TEXT NOT NULL REFERENCES notes(note_id) ON DELETE CASCADE,
+                chunk_index INTEGER NOT NULL,
+                text TEXT NOT NULL,
+                char_start INTEGER NOT NULL DEFAULT 0,
+                char_end INTEGER NOT NULL DEFAULT 0,
+                embedding_blob BLOB NOT NULL,
+                model TEXT NOT NULL,
+                dimension INTEGER NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_note_chunks_note_id ON note_chunks(note_id)"
+        )
+
+        # 3. Кэш эмбеддингов в agent_memories
+        mem_cols = {r[1] for r in conn.execute("PRAGMA table_info(agent_memories)").fetchall()}
+        if "embedding_blob" not in mem_cols:
+            conn.execute("ALTER TABLE agent_memories ADD COLUMN embedding_blob BLOB")
+        if "embedding_model" not in mem_cols:
+            conn.execute("ALTER TABLE agent_memories ADD COLUMN embedding_model TEXT")
+
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    logger.info("Миграция v34: embedding_blob, note_chunks, кэш эмбеддингов памяти")
+
 _SCHEMA: list[tuple[int, str | object]] = [
     (
         1,
@@ -520,6 +566,10 @@ _SCHEMA: list[tuple[int, str | object]] = [
         CREATE INDEX IF NOT EXISTS idx_prompt_history_name_active
             ON prompt_history(prompt_name, is_active);
         """,
+    ),
+    (
+        34,
+        _migrate_v34_embedding_blob_and_note_chunks,
     ),
 ]
 
