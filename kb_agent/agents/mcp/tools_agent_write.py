@@ -256,7 +256,7 @@ def kb_ingest_url_handler(_ctx: Any, args: IngestUrlInput) -> Any:
 
     # SSRF-валидация через net_security.
     try:
-        validate_public_url(url, resolve_dns=False)
+        validate_public_url(url)
     except UnsafeURLError as exc:
         return _error_result("validation_error", str(exc))
 

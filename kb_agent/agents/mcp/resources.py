@@ -150,14 +150,16 @@ async def read_resource(uri: Any) -> str:
         raise ValueError(f"Неподдерживаемая схема URI: {uri_str}")
 
     path = parsed.path
-    config, state, _llm = _get_env()
+    config, state, llm = _get_env()
 
     if path == "/profile":
         data = _read_profile(config)
         return json.dumps(data, ensure_ascii=False, indent=2)
 
     if path == "/moc":
-        result = build_moc(state, None, config, topic=None, all_topics=True)  # type: ignore[arg-type]
+        result = build_moc(
+            state, llm, config, topic=None, all_topics=True, include_private=False
+        )
         if isinstance(result, list):
             return "\n".join(str(p) for p in result)
         return str(result or "")
