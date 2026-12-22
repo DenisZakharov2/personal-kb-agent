@@ -133,4 +133,4 @@ ignore_missing_imports = true
 module = "numpy.*"
 ignore_missing_imports = true
 follow_imports = "skip"
-follow_undefined = false
+ignore_errors = true
