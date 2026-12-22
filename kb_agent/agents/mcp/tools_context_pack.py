@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from kb_agent.agents.mcp.helpers import _ok_text, _wrap_untrusted_note
 from kb_agent.agents.mcp.registry import ToolTier, register_tool
 from kb_agent.agents.mcp.runtime import _runtime
+from kb_agent.core.embeddings import EmbeddingEngine
 from kb_agent.utils.logger import setup_logger
 
 logger = setup_logger("kb_agent.mcp.tools_context_pack")
@@ -92,6 +93,7 @@ def _slugify(text: str) -> str:
 )
 def kb_context_pack_handler(_ctx: Any, args: ContextPackInput) -> Any:
     _config, state, _llm = _runtime.get()
+    engine = EmbeddingEngine(config=_config)
 
     task = args.task.strip()
     max_tokens = args.max_tokens
@@ -115,10 +117,9 @@ def kb_context_pack_handler(_ctx: Any, args: ContextPackInput) -> Any:
 
     # Семантический поиск по чанкам.
     try:
-        # Используем семантический поиск через EmbeddingRepository
-        chunk_hits = state.embeddings.semantic_search_chunks(
+        chunk_hits = engine.semantic_search_chunks(
             state, task, limit=20, min_similarity=0.3, include_private=False
-        )  # type: ignore[attr-defined]
+        )
     except Exception:
         logger.exception("Ошибка семантического поиска чанков")
         chunk_hits = []
@@ -131,7 +132,7 @@ def kb_context_pack_handler(_ctx: Any, args: ContextPackInput) -> Any:
     seen_notes: dict[str, int] = {}
     selected_chunks: list[dict] = []
     for hit in chunk_hits:
-        nid = hit.get("note_id")
+        nid = str(hit.get("note_id") or "")
         if seen_notes.get(nid, 0) >= 2:
             continue
         text = hit.get("text") or hit.get("content") or ""
