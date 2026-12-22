@@ -172,3 +172,15 @@ class GraphRepository:
             (source_note_id, target_note_id, link_type),
         )
         conn.commit()
+
+    def add_note_entity(self, note_id: str, entity_id: int) -> None:
+        """Привязывает заметку к сущности (note_entities)."""
+        conn = self.db.connect()
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO note_entities (note_id, entity_id)
+            VALUES (?, ?)
+            """,
+            (note_id, entity_id),
+        )
+        conn.commit()

@@ -15,6 +15,7 @@
   kb-agent pending                 — список pending-запросов write-операций
   kb-agent confirm <change_id>     — подтвердить и применить pending-запрос
   kb-agent sync [--watch --interval 5] — синхронизация с Obsidian Vault (Трек D1)
+  kb-agent graph deduplicate — нормализация сущностей графа (Трек D3)
   kb-agent feedback rate|tell|metrics|list           — обратная связь
   kb-agent self-improve [rollback] — метрики и откат промптов
   kb-agent mcp-serve               — MCP-сервер для внешних агентов
@@ -33,6 +34,7 @@ from kb_agent.cli.commands.ask import (
 )
 from kb_agent.cli.commands.confirm import confirm_command
 from kb_agent.cli.commands.feedback import app as feedback_app
+from kb_agent.cli.commands.graph_dedup import graph_deduplicate_command
 from kb_agent.cli.commands.interview import app as interview_app
 from kb_agent.cli.commands.merge import merge_command
 from kb_agent.cli.commands.pending import pending_command
@@ -92,6 +94,13 @@ app.command(
     name="sync",
     help="Двусторонняя синхронизация с Obsidian Vault (Трек D1)",
 )(sync_command)
+
+# Группа graph (Трек D3).
+graph_app = typer.Typer(help="Работа с графом знаний")
+graph_app.command(name="deduplicate", help="Нормализация и слияние дублей сущностей")(
+    graph_deduplicate_command
+)
+app.add_typer(graph_app, name="graph", help="Работа с графом знаний (Трек D3)")
 
 # Подключаем отдельные команды Этапа 3
 app.command(name="ask", help="Задать вопрос базе знаний и получить ответ со ссылками на заметки")(

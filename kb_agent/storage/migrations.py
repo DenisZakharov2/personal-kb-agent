@@ -171,6 +171,30 @@ def _migrate_v36_vault_sync_state(conn: sqlite3.Connection) -> None:
     logger.info("Миграция v36: таблица vault_sync_state")
 
 
+def _migrate_v37_entity_aliases(conn: sqlite3.Connection) -> None:
+    """Таблица entity_aliases для нормализации сущностей графа (Трек D3).
+
+    Позволяет привязывать разные варианты написания одной сущности
+    (OpenAI / Open AI / ОпенАИ) к одному canonical_entity_id.
+    """
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS entity_aliases (
+                alias_norm TEXT PRIMARY KEY,
+                canonical_entity_id INTEGER NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            """
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    logger.info("Миграция v37: таблица entity_aliases")
+
+
 _SCHEMA: list[tuple[int, str | object]] = [
     (
         1,
@@ -635,6 +659,10 @@ _SCHEMA: list[tuple[int, str | object]] = [
     (
         36,
         _migrate_v36_vault_sync_state,
+    ),
+    (
+        37,
+        _migrate_v37_entity_aliases,
     ),
 ]
 

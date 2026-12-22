@@ -456,6 +456,9 @@ class StateManager:
     def add_link(self, source_note_id: str, target_note_id: str, link_type: str) -> None:
         self._graph().add_link(source_note_id, target_note_id, link_type)
 
+    def add_note_entity(self, note_id: str, entity_id: int) -> None:
+        self._graph().add_note_entity(note_id, entity_id)
+
     # =========================================================================
     # Делегирование в MemoryRepository
     # =========================================================================
