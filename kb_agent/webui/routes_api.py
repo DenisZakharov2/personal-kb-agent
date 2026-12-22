@@ -309,3 +309,131 @@ def api_stats_llm(request: Request) -> Any:
             for r in rows
         ]
     }
+
+
+# ------------------------------------------------------ proactive insights (v0.7.0)
+
+
+@router.get("/api/insights/unread")
+def api_insights_unread(
+    request: Request,
+    project_slug: str | None = Query(default=None),
+    limit: int = Query(default=10, ge=1, le=50),
+) -> Any:
+    """Список непрочитанных проактивных инсайтов (только не-приватные)."""
+    fresh_state = _fresh_state(request)
+    try:
+        fresh_state.init_db()
+        settings = fresh_state.proactive.get_settings()
+        if not settings["enabled"] or settings["preset"] == "off":
+            return {
+                "enabled": False,
+                "preset": settings["preset"],
+                "unread_count": 0,
+                "insights": [],
+            }
+        items = fresh_state.proactive.list_unread_insights(
+            project_slug=project_slug,
+            limit=limit,
+            include_private=False,
+        )
+        return {
+            "enabled": True,
+            "preset": settings["preset"],
+            "delivery_channels": settings["delivery_channels"],
+            "unread_count": len(items),
+            "insights": items,
+        }
+    finally:
+        fresh_state.close()
+
+
+@router.post("/api/insights/{insight_id}/ack")
+async def api_insights_ack(
+    request: Request,
+    insight_id: str,
+    csrf_token: str | None = None,
+) -> Any:
+    """Фиксация реакции пользователя на проактивный инсайт (с CSRF-защитой)."""
+    body: dict[str, Any] = {}
+    try:
+        raw_body = await request.json()
+        if isinstance(raw_body, dict):
+            body = raw_body
+    except Exception:  # noqa: BLE001
+        body = {}
+
+    token = csrf_token or (str(body.get("csrf_token")) if body.get("csrf_token") else None)
+    if not verify_csrf_token(request, token):
+        raise HTTPException(status_code=403, detail="Invalid CSRF token")
+
+    status = str(body.get("status") or "").strip()
+    snooze_days = int(body.get("snooze_days") or 7)
+    user_note = str(body.get("user_note")) if body.get("user_note") is not None else None
+
+    fresh_state = _fresh_state(request)
+    try:
+        fresh_state.init_db()
+        try:
+            return fresh_state.proactive.ack_insight(
+                insight_id=insight_id,
+                status=status,
+                snooze_days=snooze_days,
+                user_note=user_note,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        fresh_state.close()
+
+
+@router.get("/api/insights/settings")
+def api_insights_settings_get(request: Request) -> Any:
+    """Текущие настройки проактивных авто-инсайтов."""
+    fresh_state = _fresh_state(request)
+    try:
+        fresh_state.init_db()
+        return fresh_state.proactive.get_settings()
+    finally:
+        fresh_state.close()
+
+
+@router.post("/api/insights/settings")
+async def api_insights_settings_post(
+    request: Request,
+    csrf_token: str | None = None,
+) -> Any:
+    """Обновление настроек проактивных авто-инсайтов (с CSRF-защитой)."""
+    body: dict[str, Any] = {}
+    try:
+        raw_body = await request.json()
+        if isinstance(raw_body, dict):
+            body = raw_body
+    except Exception:  # noqa: BLE001
+        body = {}
+
+    token = csrf_token or (str(body.get("csrf_token")) if body.get("csrf_token") else None)
+    if not verify_csrf_token(request, token):
+        raise HTTPException(status_code=403, detail="Invalid CSRF token")
+
+    fresh_state = _fresh_state(request)
+    try:
+        fresh_state.init_db()
+        try:
+            return fresh_state.proactive.configure_settings(
+                preset=body.get("preset"),
+                delivery_channels=body.get("delivery_channels"),
+                enabled_triggers=body.get("enabled_triggers"),
+                default_threshold=body.get("default_threshold"),
+                max_per_day=body.get("max_per_day"),
+                max_per_project_week=body.get("max_per_project_week"),
+                cooldown_days=body.get("cooldown_days"),
+                window_days=body.get("window_days"),
+                onboarding_completed=body.get("onboarding_completed", True),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        fresh_state.close()

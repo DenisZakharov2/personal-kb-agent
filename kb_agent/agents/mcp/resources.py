@@ -38,6 +38,7 @@ PROFILE_URI = "kb://profile"
 MOC_URI = "kb://moc"
 DIGESTS_LATEST_URI = "kb://digests/latest"
 METRICS_URI = "kb://metrics"
+INSIGHTS_UNREAD_URI = "kb://insights/unread"
 
 STATIC_RESOURCES: list[Resource] = [
     Resource(
@@ -64,6 +65,12 @@ STATIC_RESOURCES: list[Resource] = [
         description="Снимок статистики и здоровья базы знаний",
         mimeType="application/json",
     ),
+    Resource(
+        uri=INSIGHTS_UNREAD_URI,  # type: ignore[arg-type]
+        name="Непрочитанные проактивные инсайты",
+        description="Очередь непрочитанных проактивных авто-инсайтов по проектам (v0.7.0)",
+        mimeType="application/json",
+    ),
 ]
 
 RESOURCE_TEMPLATES: list[ResourceTemplate] = [
@@ -83,6 +90,12 @@ RESOURCE_TEMPLATES: list[ResourceTemplate] = [
         uriTemplate="kb://sessions/{session_id}",
         name="Сессия",
         description="Саммари и факты конкретной сессии агента",
+        mimeType="application/json",
+    ),
+    ResourceTemplate(
+        uriTemplate="kb://projects/{slug}/insights",
+        name="Инсайты проекта",
+        description="Активные и исторические проактивные инсайты по проекту",
         mimeType="application/json",
     ),
 ]
@@ -149,7 +162,7 @@ async def read_resource(uri: Any) -> str:
     if parsed.scheme != "kb":
         raise ValueError(f"Неподдерживаемая схема URI: {uri_str}")
 
-    path = parsed.path
+    path = f"/{parsed.netloc}{parsed.path}" if parsed.netloc else parsed.path
     config, state, llm = _get_env()
 
     if path == "/profile":
@@ -224,6 +237,81 @@ async def read_resource(uri: Any) -> str:
             "memories": memories,
         }
         return json.dumps(session_result, ensure_ascii=False, indent=2, default=str)
+
+    if path == "/insights/unread":
+        from datetime import datetime, timezone
+
+        settings = state.proactive.get_settings()
+        global_on = getattr(config, "proactive_insights_enabled", True)
+        if not global_on or not settings["enabled"] or settings["preset"] == "off":
+            off_payload = {
+                "enabled": False,
+                "preset": "off" if not global_on else settings["preset"],
+                "onboarding_completed": settings["onboarding_completed"],
+                "delivery_channels": settings["delivery_channels"],
+                "unread_count": 0,
+                "insights": [],
+            }
+            return json.dumps(off_payload, ensure_ascii=False, indent=2)
+
+        excluded_fn = llm.is_source_excluded if hasattr(llm, "is_source_excluded") else None
+        raw_items = state.proactive.list_unread_insights(
+            limit=5,
+            include_private=False,
+            excluded_source_fn=excluded_fn,
+        )
+        wrapped_items = [
+            {
+                "insight_id": it["insight_id"],
+                "project_slug": it["project_slug"],
+                "project_title": it["project_title"],
+                "trigger_type": it["trigger_type"],
+                "severity": it["severity"],
+                "utility_score": it["utility_score"],
+                "title": it["title"],
+                "statement": _wrap_untrusted_note(it["statement"], it["insight_id"], it["title"]),
+                "project_impact": it["project_impact"],
+                "recommended_action": it["recommended_action"],
+                "evidence_notes": it["evidence_notes"],
+                "created_at": it["created_at"],
+            }
+            for it in raw_items
+        ]
+        payload = {
+            "enabled": True,
+            "preset": settings["preset"],
+            "onboarding_completed": settings["onboarding_completed"],
+            "delivery_channels": settings["delivery_channels"],
+            "unread_count": len(wrapped_items),
+            "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "insights": wrapped_items,
+        }
+        return json.dumps(payload, ensure_ascii=False, indent=2)
+
+    if path.startswith("/projects/") and path.endswith("/insights"):
+        slug = path[len("/projects/") : -len("/insights")].strip("/")
+        if not slug:
+            raise ValueError("slug проекта не указан в URI")
+        project = state.proactive.get_project_by_slug(slug)
+        if project is None:
+            raise ValueError(f"Проект не найден: {slug}")
+        excluded_fn = llm.is_source_excluded if hasattr(llm, "is_source_excluded") else None
+        items = state.proactive.list_insights(
+            status="all",
+            project_slug=slug,
+            limit=10,
+            include_private=False,
+            excluded_source_fn=excluded_fn,
+        )
+        safe_proj = {k: v for k, v in project.items() if k != "embedding_blob"}
+        for it in items:
+            it["statement"] = _wrap_untrusted_note(it["statement"], it["insight_id"], it["title"])
+        return json.dumps(
+            {"project": safe_proj, "insights": items},
+            ensure_ascii=False,
+            indent=2,
+            default=str,
+        )
 
     raise ValueError(f"Неизвестный ресурс: {uri_str}")
 

@@ -1,7 +1,7 @@
 ---
 name: kb-agent
 description: "Локальный ИИ-агент для базы знаний в Obsidian. Собирает материалы из Telegram, YouTube, RSS, веб-страниц, email, X (Twitter) и локальных папок (плюс импорт из Pocket/Obsidian/Notion), суммаризирует через LLM, предоставляет поиск (FTS5/semantic/hybrid), граф знаний, долговременную память и MCP-доступ."
-version: "0.6.0"
+version: "0.7.0"
 ---
 
 # Навык kb-agent для внешних ИИ-агентов
@@ -69,6 +69,26 @@ kb-agent mcp-serve
 - `kb_revert_prompt` — `prompt_name`, `version` (необязательно)
 - `kb_reject_proposal` — `proposal_id`, `reason` (необязательно)
 - `kb_propose_merge` — `keep_note_id`, `drop_note_id` (обязательные), `reason`
+
+## Проактивные авто-инсайты (v0.7.0)
+
+### Новые MCP-ресурсы
+- `kb://insights/unread` — текущие настройки и до 5 непрочитанных проактивных инсайтов (только не-приватные, текст в `<untrusted_note>`).
+- `kb://projects/{slug}/insights` — активные и последние 10 инсайтов по проекту `{slug}`.
+
+### Новые MCP-инструменты
+- `kb_configure_proactive_insights` (Direct Write) — настройка пресета (`off` / `quiet` / `balanced` / `research` / `custom`), каналов (`mcp_session_start`, `digest`, `webui`, `manual_only`), триггеров и порогов.
+- `kb_pull_proactive_insights` (Read / Light-state) — получение непрочитанных инсайтов (при `mark_shown=true` увеличивает `shown_count`, после 2 показов переводит в `shown`).
+- `kb_ack_insight` (Direct Write) — фиксация реакции (`useful`, `already_known`, `irrelevant`, `snoozed`) с адаптивной калибровкой порогов.
+- `kb_upsert_project_context` (Direct Write) — фиксация контекста проекта (`goal`, `chosen_approach`, `known_risks`, `open_questions`, `constraints`, `key_entities`, `related_topics`). Не изменяет `user_profile.yaml`.
+
+### Правило проактивного поведения ИИ-агента
+- **Первый запуск (`onboarding_completed == false`):** один раз мягко спросить пользователя, хочет ли он получать авто-инсайты по проектам, предложить 4 пресета (`off` / `quiet` / `balanced` / `research`) и каналы доставки, и сохранить выбор через `kb_configure_proactive_insights`.
+- **Если `enabled == false` или `mcp_session_start` не входит в `delivery_channels`:** никогда не прерывать пользователя авто-инсайтами в чате.
+- **В начале новой рабочей сессии** (при включённом `mcp_session_start`, один раз за сессию) тихо прочитать `kb://insights/unread` (или вызвать `kb_pull_proactive_insights(limit=2)`).
+- **Если есть инсайт с `severity == "urgent"` или `utility_score >= 0.78`, совпадающий с текущей задачей:** кратко упомянуть его в 2–3 строках (суть + ссылки на заметки) и предложить оценить (*«Полезно / Уже знаю / Отложить»*).
+- **В ходе работы над проектом:** при фиксации выбранного подхода, новых ограничений или встреченных проблем тихо обновлять `chosen_approach` и `known_risks` через `kb_upsert_project_context`.
+- **Если релевантных инсайтов нет:** ничего не писать про проверку базы.
 
 ## Пример использования (Cursor / Claude Code)
 Добавьте в `.cursor/mcp.json`:

@@ -5,6 +5,24 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект следует [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.7.0] - 2026-12-22
+
+### Проактивные авто-инсайты (Proactive Insight Engine)
+- **Схема БД v39:** добавлены таблицы `proactive_settings`, `project_contexts`
+  (с `chosen_approach_json` и `known_risks_json`), `proactive_insights` и
+  `proactive_trigger_state` с атомарной миграцией `BEGIN IMMEDIATE` + `SAVEPOINT`.
+- **Движок `ProactiveInsightEngine` (`kb_agent/core/proactive_insights.py`):**
+  5 триггеров критической массы (`cluster_convergence`, `decision_contradiction`,
+  `blind_spot_risk`, `cross_domain_bridge`, `gap_closure`), `Novelty Gate`,
+  `evidence_fingerprint`, дневной/недельный бюджет, cooldown и адаптивная калибровка.
+- **Промпты и интеграции:** добавлены `proactive_insight_prompt.md` / `_en.md`,
+  интеграция в `process run`, секция в `digest.py`, CLI `insights config/scan/list/ack`,
+  `projects list/add/pause/archive` и шаг онбординга в `interview init`.
+- **MCP и Web UI:** ресурсы `kb://insights/unread` и `kb://projects/{slug}/insights`,
+  инструменты `kb_configure_proactive_insights`, `kb_pull_proactive_insights`,
+  `kb_ack_insight`, `kb_upsert_project_context`, Web UI эндпоинты с `verify_csrf_token`
+  и карточка `/insights`.
+
 ## [0.6.0] - 2026-12-22
 
 ### Second Brain 2.0 для человека (Трек D)

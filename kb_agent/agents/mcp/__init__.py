@@ -15,6 +15,7 @@ from kb_agent.agents.mcp import (
     tools_generation,
     tools_graph,
     tools_memory,
+    tools_proactive,
     tools_search,
 )
 from kb_agent.agents.mcp.helpers import _error_result, _ok_text, _wrap_untrusted_note
@@ -75,5 +76,6 @@ __all__ = [
     "tools_generation",
     "tools_graph",
     "tools_memory",
+    "tools_proactive",
     "tools_search",
 ]

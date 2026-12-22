@@ -67,12 +67,20 @@ a:hover{{text-decoration:underline}}
 def index(request: Request, q: str = Query(default="")) -> Any:
     """Главная страница со списком заметок и поиском."""
     state_obj = _fresh_state(request)
+    insights_badge = ""
     try:
+        state_obj.init_db()
         if q.strip():
             notes = state_obj.search(q, limit=20, include_private=False)
         else:
             notes = state_obj.list_notes_by_period(
                 include_archived=False, include_private=False, limit=20
+            )
+        p_settings = state_obj.proactive.get_settings()
+        if p_settings["enabled"] and "webui" in p_settings["delivery_channels"]:
+            unread_cnt = len(state_obj.proactive.list_unread_insights(limit=20))
+            insights_badge = (
+                f' · <a href="/insights"><strong>Инсайты ({unread_cnt})</strong></a>'
             )
     finally:
         state_obj.close()
@@ -93,7 +101,7 @@ def index(request: Request, q: str = Query(default="")) -> Any:
 <ul class="list">{items or "<li>Заметок не найдено</li>"}</ul>
 <p><small>API: <a href="/api/health">/api/health</a> ·
 <a href="/api/search?q=test">/api/search</a> ·
-<a href="/pending">Ожидающие подтверждения</a></small></p>
+<a href="/pending">Ожидающие подтверждения</a>{insights_badge}</small></p>
 """
     return HTMLResponse(_render_page("База знаний", body))
 
@@ -205,4 +213,70 @@ def pending_page(request: Request) -> Any:
 """
     resp = HTMLResponse(_render_page("Pending Confirmations", body, csrf_token=csrf))
     resp.set_cookie("csrf_token", csrf, samesite="lax", httponly=False)
+    return resp
+
+
+# -------------------------------------------------------------- insights page
+
+
+@router.get("/insights", response_class=HTMLResponse)
+def insights_page(request: Request) -> Any:
+    """Страница проактивных авто-инсайтов и настроек (v0.7.0)."""
+    csrf_token = generate_csrf_token()
+    state_obj = _fresh_state(request)
+    try:
+        state_obj.init_db()
+        settings = state_obj.proactive.get_settings()
+        items = (
+            state_obj.proactive.list_unread_insights(limit=20, include_private=False)
+            if settings["enabled"]
+            else []
+        )
+    finally:
+        state_obj.close()
+
+    cards: list[str] = []
+    for it in items:
+        iid = html.escape(str(it["insight_id"]))
+        sev = html.escape(str(it["severity"]).upper())
+        pt = html.escape(str(it["project_title"]))
+        ttl = html.escape(str(it["title"]))
+        stmt = html.escape(str(it["statement"]))
+        imp = html.escape(str(it["project_impact"]))
+        act = html.escape(str(it["recommended_action"]))
+        cards.append(
+            "<div class='pending-item'>"
+            f"<h3>[{sev}] {pt}: {ttl}</h3>"
+            f"<p>{stmt}</p>"
+            f"<p><strong>Влияние:</strong> {imp}</p>"
+            f"<p><strong>Шаг:</strong> {act}</p>"
+            "<div class='feedback-widget'>"
+            f'<button onclick="ackInsight(\'{iid}\',\'useful\')">Полезно</button>'
+            f'<button onclick="ackInsight(\'{iid}\',\'already_known\')">Уже знаю</button>'
+            f'<button class="reject" onclick="ackInsight(\'{iid}\',\'irrelevant\')">'
+            "Неактуально</button>"
+            f'<button onclick="ackInsight(\'{iid}\',\'snoozed\')">Отложить на 7 дней</button>'
+            "</div></div>"
+        )
+
+    cards_html = "\n".join(cards) if cards else "<p>Непрочитанных инсайтов пока нет.</p>"
+    preset = html.escape(str(settings["preset"]))
+    body = f"""
+<p><a href="/">← К заметкам</a> · Текущий пресет: <strong>{preset}</strong></p>
+<h2>Проактивные инсайты по проектам</h2>
+{cards_html}
+<script>
+async function ackInsight(id, status) {{
+  const token = document.querySelector('meta[name="csrf-token"]').content;
+  const r = await fetch('/api/insights/' + encodeURIComponent(id) + '/ack', {{
+    method: 'POST',
+    headers: {{'Content-Type': 'application/json', 'X-CSRF-Token': token}},
+    body: JSON.stringify({{status: status, snooze_days: 7}})
+  }});
+  if (r.ok) location.reload();
+}}
+</script>
+"""
+    resp = HTMLResponse(_render_page("Проактивные инсайты", body, csrf_token=csrf_token))
+    resp.set_cookie("csrf_token", csrf_token, httponly=False, samesite="strict")
     return resp
