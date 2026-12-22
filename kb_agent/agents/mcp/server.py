@@ -107,6 +107,19 @@ async def _run_stdio() -> None:
         reset_runtime()
 
 
+def _build_init_options() -> InitializationOptions:
+    """Формирует InitializationOptions для MCP-сервера (используется в HTTP-транспорте)."""
+    return InitializationOptions(
+        server_name="kb-agent",
+        server_version=__version__,
+        capabilities=ServerCapabilities(
+            tools=ToolsCapability(listChanged=False),
+            resources=ResourcesCapability(subscribe=False, listChanged=False),
+            prompts=PromptsCapability(listChanged=False),
+        ),
+    )
+
+
 async def _run_http(host: str, port: int) -> None:
     """Запуск MCP-сервера через Streamable HTTP (опционально, Трек C5).
 
@@ -163,16 +176,15 @@ async def _run_http(host: str, port: int) -> None:
     config = uvicorn.Config(starlette_app, host=host, port=port, log_level="info")
     server = uvicorn.Server(config)
 
-    async with transport.connect() as (read_stream, write_stream):
-        async with anyio.create_task_group() as tg:
-            tg.start_soon(
-                app.run,
-                read_stream,
-                write_stream,
-                _build_init_options(),
-            )
-            await server.serve()
-            tg.cancel_scope.cancel()
+    async with transport.connect() as (read_stream, write_stream), anyio.create_task_group() as tg:
+        tg.start_soon(
+            app.run,
+            read_stream,
+            write_stream,
+            _build_init_options(),
+        )
+        await server.serve()
+        tg.cancel_scope.cancel()
 
 
 async def main(transport: str = "stdio", host: str = "127.0.0.1", port: int = 8765) -> None:

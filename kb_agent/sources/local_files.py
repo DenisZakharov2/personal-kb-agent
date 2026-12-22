@@ -35,7 +35,6 @@ IGNORED_DIRS = {
     ".ruff_cache",
     ".pytest_cache",
     "Архив",
-    "Архив",
     ".trash",
 }
 
