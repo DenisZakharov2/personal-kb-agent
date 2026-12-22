@@ -56,17 +56,20 @@ def verify_csrf_token(request: Request, csrf_token: str | None) -> bool:
     Токен передаётся в заголовке X-CSRF-Token или в поле формы csrf_token.
     Сверяется со значением в cookie csrf_token.
     """
-    auth_token = get_auth_token()
-    if not auth_token:
-        # Если Bearer-токен не задан, CSRF не требуется (только loopback).
-        return True
-
     cookie_token = request.cookies.get("csrf_token", "")
     if not cookie_token:
         return False
 
-    # Сверяем токен из cookie с токеном из запроса.
-    return hmac.compare_digest(cookie_token, csrf_token or "")
+    provided = (
+        request.headers.get("x-csrf-token")
+        or csrf_token
+        or ""
+    ).strip()
+    if not provided:
+        return False
+
+    # Сверяем токен из cookie с токеном из заголовка/формы (double-submit).
+    return hmac.compare_digest(cookie_token, provided)
 
 
 def security_headers(response: Any) -> Any:

@@ -149,7 +149,7 @@ def api_pending_approve(
         row = (
             fresh_state.db.connect()
             .execute(
-                "SELECT status FROM pending_changes WHERE change_id = ?",
+                "SELECT status, revision FROM pending_changes WHERE change_id = ?",
                 (change_id,),
             )
             .fetchone()
@@ -159,7 +159,7 @@ def api_pending_approve(
         if row["status"] != "pending":
             raise HTTPException(status_code=400, detail="pending change already processed")
 
-        pm.confirm_change(change_id, revision=0)
+        pm.confirm_change(change_id, revision=int(row["revision"] or 0))
     except HTTPException:
         raise
     except Exception as exc:  # pragma: no cover - защита от неожиданных ошибок
@@ -225,7 +225,7 @@ def api_note_feedback(
     fresh_state = _fresh_state(request)
     try:
         note = fresh_state.get_note(note_id)
-        if note is None:
+        if note is None or note.get("is_private"):
             raise HTTPException(status_code=404, detail="note not found")
         fresh_state.add_feedback(note_id=note_id, score=score, comment=comment)
     finally:
