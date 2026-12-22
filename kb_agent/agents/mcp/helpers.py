@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-# Пydantic-модели импортируются лениво, чтобы избежать циклов импортов.
+# Pydantic-модели импортируются лениво, чтобы избежать циклов импортов.
 from mcp.server.models import InitializationOptions  # noqa: F401  (re-export convenience)
 from mcp.types import CallToolResult, TextContent
 

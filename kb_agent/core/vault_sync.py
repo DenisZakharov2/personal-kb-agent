@@ -153,6 +153,26 @@ class VaultSynchronizer:
             if db_entry is None:
                 stats["added"] += 1
 
+        # Wikilinks: создаём manual-связи после того, как все заметки проиндексированы,
+        # чтобы целевая заметка гарантированно существовала в БД (независимо от порядка файлов).
+        for p in disk_files:
+            try:
+                rel = p.resolve().relative_to(self.vault_dir.resolve())
+                rel_path = str(rel)
+            except ValueError:
+                continue
+            row = conn.execute(
+                "SELECT note_id FROM vault_sync_state WHERE file_path = ?", (rel_path,)
+            ).fetchone()
+            if not row:
+                continue
+            note_id = row["note_id"]
+            try:
+                content = p.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            self._sync_wikilinks(conn, note_id, content)
+
         conn.commit()
 
         # 2. Удалённые файлы: присутствуют в БД, но исчезли с диска.
@@ -236,9 +256,6 @@ class VaultSynchronizer:
             conn=conn,
         )
 
-        # Синхронизируем wikilinks как manual-связи.
-        self._sync_wikilinks(conn, note_id, body)
-
         # Пересчитываем чанки и эмбеддинги для этой заметки.
         self.state.embeddings.save_note_chunks(note_id, [])  # очистка старых
         # chunks будут пересчитаны при следующем reindex-embeddings или через
@@ -317,7 +334,7 @@ class VaultSynchronizer:
         """Рекурсивная синхронизация с интервалом (Ctrl+C для остановки)."""
         import time
 
-        logger.info("Режим наблюдения за vault: %s (интервал %dс)", self.vault_dir, interval)
+        logger.info("Режим наблюдения за vault: %s (интервал %d с)", self.vault_dir, interval)
         try:
             while True:
                 stats = self.sync()

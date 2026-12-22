@@ -170,7 +170,7 @@ dynamic = ["version"]
 **Рекомендация:** Использовать `importlib.resources` для ресурсов пакета, а для пользовательских данных — только `KB_DATA_DIR` / `data_dir`. Убрать зависимость от `PROJECT_ROOT` для путей по умолчанию.
 
 #### 3.2.2 `DEFAULT_PROMPTS_DIR = PROJECT_ROOT / "config" / "prompts"` — не работает в wheel
-В �ле папки `config/` нет. Нужно полагаться только на `kb_agent.resources` (importlib.resources).
+В файле папки `config/` нет. Нужно полагаться только на `kb_agent.resources` (importlib.resources).
 
 #### 3.2.3 Дублирование логики путей
 В `_resolve_paths()` и в `load_config()` — логика разрешения путей разбросана. Стоит консолидировать.

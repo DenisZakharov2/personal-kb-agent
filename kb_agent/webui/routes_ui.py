@@ -16,6 +16,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 
 from kb_agent.storage.state import StateManager
+from kb_agent.webui.security import generate_csrf_token
 
 router = APIRouter()
 
@@ -128,13 +129,14 @@ def note_page(request: Request, note_id: str) -> Any:
         )
         links_html = f"<h3>Связи</h3><ul>{links_items}</ul>"
 
+    csrf = request.cookies.get("csrf_token") or generate_csrf_token()
     body = f"""
 <div class="note-content">{html.escape(rendered)}</div>
 {links_html}
 <div class="feedback-widget">
-<h3>Оценка заметки (1-5)</div>
+<h3>Оценка заметки (1-5)</h3>
 <form method="post" action="/api/notes/{html.escape(note_id)}/feedback">
-<input type="hidden" name="csrf_token" value="">
+<input type="hidden" name="csrf_token" value="{html.escape(csrf)}">
 <button type="submit" name="score" value="1">1</button>
 <button type="submit" name="score" value="2">2</button>
 <button type="submit" name="score" value="3">3</button>
@@ -145,7 +147,9 @@ def note_page(request: Request, note_id: str) -> Any:
 </div>
 <p><a href="/">← Назад к списку</a></p>
 """
-    return HTMLResponse(_render_page(title, body))
+    resp = HTMLResponse(_render_page(title, body, csrf_token=csrf))
+    resp.set_cookie("csrf_token", csrf, samesite="lax", httponly=False)
+    return resp
 
 
 # ------------------------------------------------------------------ pending page
@@ -172,6 +176,8 @@ def pending_page(request: Request) -> Any:
     finally:
         state_obj.close()
 
+    csrf = request.cookies.get("csrf_token") or generate_csrf_token()
+    csrf_esc = html.escape(csrf)
     items = "\n".join(
         f"<div class='pending-item'>"
         f"<strong>{html.escape(str(r['change_id'])[:8])}</strong> "
@@ -179,12 +185,14 @@ def pending_page(request: Request) -> Any:
         f"{html.escape(str(r['entity_type']))}:{html.escape(str(r['entity_id']))}"
         f"<br><small>{html.escape(str(r['created_at']))}</small>"
         f"<pre>{html.escape(str(r['diff'] or ''))[:500]}</pre>"
-        f"<form method='post' action='/api/pending/{html.escape(str(r['change_id']))}/approve' style='display:inline'>"
-        f"<input type='hidden' name='csrf_token' value=''>"
+        f"<form method='post' action='/api/pending/{html.escape(str(r['change_id']))}/approve' "
+        f"style='display:inline'>"
+        f"<input type='hidden' name='csrf_token' value='{csrf_esc}'>"
         f"<button class='approve' type='submit'>Approve</button>"
         f"</form>"
-        f"<form method='post' action='/api/pending/{html.escape(str(r['change_id']))}/reject' style='display:inline'>"
-        f"<input type='hidden' name='csrf_token' value=''>"
+        f"<form method='post' action='/api/pending/{html.escape(str(r['change_id']))}/reject' "
+        f"style='display:inline'>"
+        f"<input type='hidden' name='csrf_token' value='{csrf_esc}'>"
         f"<button class='reject' type='submit'>Reject</button>"
         f"</form>"
         f"</div>"
@@ -195,4 +203,6 @@ def pending_page(request: Request) -> Any:
 {items or "<p>Нет ожидающих подтверждений.</p>"}
 <p><a href="/">← Назад к списку</a></p>
 """
-    return HTMLResponse(_render_page("Pending Confirmations", body))
+    resp = HTMLResponse(_render_page("Pending Confirmations", body, csrf_token=csrf))
+    resp.set_cookie("csrf_token", csrf, samesite="lax", httponly=False)
+    return resp

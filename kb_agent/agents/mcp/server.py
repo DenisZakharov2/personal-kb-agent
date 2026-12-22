@@ -107,6 +107,19 @@ async def _run_stdio() -> None:
         reset_runtime()
 
 
+def _build_init_options() -> InitializationOptions:
+    """Формирует InitializationOptions для MCP-сервера (используется в HTTP-транспорте)."""
+    return InitializationOptions(
+        server_name="kb-agent",
+        server_version=__version__,
+        capabilities=ServerCapabilities(
+            tools=ToolsCapability(listChanged=False),
+            resources=ResourcesCapability(subscribe=False, listChanged=False),
+            prompts=PromptsCapability(listChanged=False),
+        ),
+    )
+
+
 async def _run_http(host: str, port: int) -> None:
     """Запуск MCP-сервера через Streamable HTTP (опционально, Трек C5).
 
@@ -139,33 +152,39 @@ async def _run_http(host: str, port: int) -> None:
         provided = auth[len("Bearer ") :]
         return hmac.compare_digest(provided, token)
 
-    # StreamableHTTPServerTransport управляет жизненным циклом app.run.
-    transport = StreamableHTTPServerTransport(
-        str(app),
-    )
-
     import anyio
+    import uvicorn
+    from starlette.applications import Starlette
+    from starlette.responses import JSONResponse
+    from starlette.routing import Mount
 
-    async def _handle(request: Any) -> Any:
-        if token and not _verify_bearer(dict(request.headers)):
-            from starlette.responses import JSONResponse
+    transport = StreamableHTTPServerTransport(mcp_session_id=None)
 
-            return JSONResponse({"error": "unauthorized"}, status_code=401)
-        await transport.handle_request(request)  # type: ignore[call-arg]
+    async def _asgi_mcp(scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] == "http" and token:
+            raw_headers = {
+                k.decode("latin-1").lower(): v.decode("latin-1")
+                for k, v in scope.get("headers", [])
+            }
+            if not _verify_bearer(raw_headers):
+                resp = JSONResponse({"error": "unauthorized"}, status_code=401)
+                await resp(scope, receive, send)
+                return
+        await transport.handle_request(scope, receive, send)
 
-    async with anyio.create_task_group():
-        import uvicorn
-        from starlette.applications import Starlette
-        from starlette.routing import Mount, Route
+    starlette_app = Starlette(routes=[Mount("/mcp", app=_asgi_mcp)])
+    config = uvicorn.Config(starlette_app, host=host, port=port, log_level="info")
+    server = uvicorn.Server(config)
 
-        routes = [
-            Mount("/mcp", app=transport.handle_request),
-            Route("/mcp", endpoint=_handle, methods=["POST"]),
-        ]
-        starlette_app = Starlette(routes=routes)
-        config = uvicorn.Config(starlette_app, host=host, port=port, log_level="info")
-        server = uvicorn.Server(config)
+    async with transport.connect() as (read_stream, write_stream), anyio.create_task_group() as tg:
+        tg.start_soon(
+            app.run,
+            read_stream,
+            write_stream,
+            _build_init_options(),
+        )
         await server.serve()
+        tg.cancel_scope.cancel()
 
 
 async def main(transport: str = "stdio", host: str = "127.0.0.1", port: int = 8765) -> None:

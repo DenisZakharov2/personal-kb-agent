@@ -491,6 +491,8 @@ class VaultManager:
             "date_saved": data.get("date_saved"),
             "previous_note_id": data.get("previous_note_id"),
             "frontmatter_schema_version": data.get("frontmatter_schema_version"),
+            "is_private": bool(data.get("is_private") or data.get("private")),
+            "is_archived": bool(data.get("is_archived") or data.get("archived")),
             "content": content,
             "content_hash": hashlib.sha256(content.encode("utf-8")).hexdigest(),
         }
