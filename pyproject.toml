@@ -132,5 +132,5 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 module = "numpy.*"
 ignore_missing_imports = true
-follow_imports = skip
+follow_imports = "skip"
 follow_undefined = false
