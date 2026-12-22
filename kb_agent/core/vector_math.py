@@ -13,11 +13,12 @@
 
 from __future__ import annotations
 
-import importlib
 from array import array
 from collections.abc import Sequence
+from importlib import import_module
+from importlib.util import find_spec
 
-_HAS_NUMPY = importlib.util.find_spec("numpy") is not None
+_HAS_NUMPY = find_spec("numpy") is not None
 
 
 def pack_vector(vec: Sequence[float]) -> bytes:
@@ -60,7 +61,7 @@ def cosine_scores_matrix(vectors: list[bytes], query_vec: Sequence[float], dim: 
         return []
 
     if _HAS_NUMPY:
-        np = importlib.import_module("numpy")  # type: ignore[import]
+        np = import_module("numpy")
 
         mat = np.frombuffer(b"".join(vectors), dtype=np.float32).reshape(len(vectors), dim)
         q_arr = np.array(q, dtype=np.float32)
