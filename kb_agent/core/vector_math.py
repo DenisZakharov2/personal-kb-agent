@@ -13,7 +13,7 @@
 
 from __future__ import annotations
 
-import importlib.util
+import importlib
 from array import array
 from collections.abc import Sequence
 
@@ -60,7 +60,7 @@ def cosine_scores_matrix(vectors: list[bytes], query_vec: Sequence[float], dim: 
         return []
 
     if _HAS_NUMPY:
-        import numpy as np
+        np = importlib.import_module("numpy")  # type: ignore[import]
 
         mat = np.frombuffer(b"".join(vectors), dtype=np.float32).reshape(len(vectors), dim)
         q_arr = np.array(q, dtype=np.float32)
