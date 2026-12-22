@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from kb_agent.core.embeddings import EmbeddingEngine, _cosine_similarity
-from kb_agent.core.vector_math import cosine_scores_matrix, unpack_vector
+from kb_agent.core.vector_math import cosine_scores_matrix
 from kb_agent.processing.llm_client import LLMClient
 from kb_agent.storage.state import StateManager
 from kb_agent.utils.logger import setup_logger
@@ -114,7 +114,7 @@ class MemoryEngine:
             if query_result is not None:
                 from kb_agent.core.vector_math import pack_vector
 
-                query_blob = pack_vector(query_result.embedding)
+                pack_vector(query_result.embedding)
 
                 # Сначала пробуем использовать кэшированные embedding_blob из БД.
                 blobs: list[bytes] = []
@@ -167,8 +167,10 @@ class MemoryEngine:
                                     embedding_blob=blob,
                                     embedding_model=engine.model_name,
                                 )
-                        except Exception:  # noqa: BLE001
-                            pass
+                        except Exception:
+                            logger.exception(
+                                "Не удалось кэшировать эмбеддинг памяти в БД"
+                            )
                         return final
 
                     ranked.sort(key=_score, reverse=True)

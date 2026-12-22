@@ -48,7 +48,7 @@ def _get_env() -> tuple[AppConfig, StateManager, Any]:
     input_model=GetEntityInput,
 )
 def kb_get_entity_handler(_ctx: Any, args: GetEntityInput) -> Any:
-    config, state, llm = _get_env()
+    _config, state, _llm = _get_env()
     entity_name = str(args.name or "").strip()
     if not entity_name:
         return _error_result("invalid_argument", "Поле 'name' обязательно")
@@ -69,7 +69,7 @@ def kb_get_entity_handler(_ctx: Any, args: GetEntityInput) -> Any:
     input_model=GraphNeighborsInput,
 )
 def kb_graph_neighbors_handler(_ctx: Any, args: GraphNeighborsInput) -> Any:
-    config, state, llm = _get_env()
+    _config, state, _llm = _get_env()
     target_note_id = str(args.note_id or "").strip()
     if not target_note_id:
         return _error_result("invalid_argument", "Поле 'note_id' обязательно")
@@ -102,7 +102,7 @@ def kb_graph_neighbors_handler(_ctx: Any, args: GraphNeighborsInput) -> Any:
     input_model=ExportGraphInput,
 )
 def kb_export_graph_handler(_ctx: Any, args: ExportGraphInput) -> Any:
-    config, state, llm = _get_env()
+    config, state, _llm = _get_env()
     output_format = str(args.format or "json")
     if output_format not in ("json", "obsidian"):
         return _error_result("invalid_argument", f"Неизвестный формат: {output_format}")
@@ -125,7 +125,7 @@ def kb_export_graph_handler(_ctx: Any, args: ExportGraphInput) -> Any:
     input_model=DetectContradictionsInput,
 )
 def kb_detect_contradictions_handler(_ctx: Any, args: DetectContradictionsInput) -> Any:
-    config, state, llm = _get_env()
+    _config, state, llm = _get_env()
     topic = args.topic
     try:
         report = ContradictionDetector(state, llm).detect(

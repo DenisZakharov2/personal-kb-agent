@@ -18,7 +18,7 @@ from pydantic import ValidationError
 from kb_agent import __version__
 from kb_agent.agents.mcp.helpers import _error_result
 from kb_agent.agents.mcp.registry import REGISTRY, get_spec
-from kb_agent.agents.mcp.runtime import run_in_executor, reset_runtime
+from kb_agent.agents.mcp.runtime import run_in_executor
 from kb_agent.utils.logger import setup_logger
 
 logger = setup_logger("kb_agent.mcp.server")
@@ -60,6 +60,7 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
     except ValidationError as exc:
         return _error_result("invalid_argument", str(exc))
     except Exception as exc:
+        logger.exception("Непредвиденная ошибка валидации аргументов инструмента %s", name)
         return _error_result("validation_error", str(exc))
 
     # 4. Выполнение в executor-потоке (без блокировки event loop).

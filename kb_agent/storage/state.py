@@ -150,6 +150,13 @@ class StateManager:
             self._db.close()
             # Не обнуляем репозитории — они останутся рабочими после connect().
 
+    @property
+    def db(self) -> Database:
+        """Возвращает экземпляр ``Database`` (создаёт при первом доступе)."""
+        if self._db is None:
+            self._db = Database(self.db_path)
+        return self._db
+
     def __enter__(self) -> Self:
         self.connect()
         return self

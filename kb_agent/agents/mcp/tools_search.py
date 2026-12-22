@@ -360,7 +360,7 @@ def kb_search_handler(_ctx: Any, args: SearchInput) -> Any:
     input_model=NoteInput,
 )
 def kb_get_note_handler(_ctx: Any, args: NoteInput) -> Any:
-    config, state, llm = _get_env()
+    _config, state, _llm = _get_env()
     note_id = args.note_id
     if not note_id:
         return _error_result("invalid_argument", "Поле 'note_id' обязательно")
@@ -411,7 +411,7 @@ def kb_get_note_handler(_ctx: Any, args: NoteInput) -> Any:
     input_model=InsightsInput,
 )
 def kb_get_insights_handler(_ctx: Any, args: InsightsInput) -> Any:
-    config, state, llm = _get_env()
+    config, state, _llm = _get_env()
     insights_engine = InsightsEngine(config, state)
     insights_response = insights_engine.get_insights(include_private=False)
 
@@ -444,7 +444,7 @@ def kb_get_insights_handler(_ctx: Any, args: InsightsInput) -> Any:
     input_model=SourcesStatusInput,
 )
 def kb_sources_status_handler(_ctx: Any, args: SourcesStatusInput) -> Any:
-    config, state, llm = _get_env()
+    config, state, _llm = _get_env()
     registry = SourceRegistry(sources_path=config.sources_file, state=state)
     sources = registry.list(enabled_only=False)
     source_items = [
@@ -489,7 +489,7 @@ def kb_sources_status_handler(_ctx: Any, args: SourcesStatusInput) -> Any:
     input_model=ListProposalsInput,
 )
 def kb_list_proposals_handler(_ctx: Any, args: ListProposalsInput) -> Any:
-    config, state, llm = _get_env()
+    _config, state, _llm = _get_env()
     status = args.status or "proposed"
     allowed = ("proposed", "confirmed", "applied", "rejected", "failed")
     if status not in allowed:
@@ -541,7 +541,7 @@ def kb_list_proposals_handler(_ctx: Any, args: ListProposalsInput) -> Any:
     input_model=GetProposalInput,
 )
 def kb_get_proposal_handler(_ctx: Any, args: GetProposalInput) -> Any:
-    config, state, llm = _get_env()
+    _config, state, _llm = _get_env()
     proposal_id = args.proposal_id
     if not proposal_id:
         return _error_result("invalid_argument", "Поле 'proposal_id' обязательно")
@@ -588,7 +588,7 @@ def kb_get_proposal_handler(_ctx: Any, args: GetProposalInput) -> Any:
     output_schema=MetricsOutput.model_json_schema(),
 )
 def kb_metrics_handler(_ctx: Any, args: SourcesStatusInput) -> Any:
-    config, state, llm = _get_env()
+    _config, state, _llm = _get_env()
     try:
         metrics = MetricsOutput(**get_metrics(state)).model_dump()
     except Exception as exc:
@@ -612,7 +612,7 @@ def kb_metrics_handler(_ctx: Any, args: SourcesStatusInput) -> Any:
     input_model=SemanticSearchInput,
 )
 def kb_semantic_search_handler(_ctx: Any, args: SemanticSearchInput) -> Any:
-    config, state, llm = _get_env()
+    config, state, _llm = _get_env()
     query = args.query or ""
     if not query:
         return _error_result("invalid_argument", "Поле 'query' обязательно")
@@ -679,7 +679,7 @@ def kb_semantic_search_handler(_ctx: Any, args: SemanticSearchInput) -> Any:
     input_model=HybridSearchInput,
 )
 def kb_hybrid_search_handler(_ctx: Any, args: HybridSearchInput) -> Any:
-    config, state, llm = _get_env()
+    config, state, _llm = _get_env()
     query = args.query or ""
     if not query:
         return _error_result("invalid_argument", "Поле 'query' обязательно")

@@ -10,6 +10,10 @@ import threading
 import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from kb_agent.core.reranker import Reranker
 
 from kb_agent.config import AppConfig
 from kb_agent.core.embeddings import EmbeddingEngine
@@ -36,7 +40,7 @@ class _Runtime:
         self._llm: LLMClient | None = None
         self._key: tuple | None = None
         self._embedding_engine: EmbeddingEngine | None = None
-        self._reranker: object = None
+        self._reranker: Reranker | None = None
         self._executor: ThreadPoolExecutor | None = None
 
     @staticmethod
@@ -80,7 +84,7 @@ class _Runtime:
                 self._embedding_engine = EmbeddingEngine(config=config)
             return self._embedding_engine
 
-    def get_reranker(self, config: AppConfig) -> object:
+    def get_reranker(self, config: AppConfig) -> Reranker:
         """Кэширует cross-encoder Reranker."""
         from kb_agent.core.reranker import Reranker
 
@@ -156,7 +160,7 @@ def reset_runtime() -> None:
     _runtime.close()
 
 
-def run_in_executor(func, *args):
+def run_in_executor(func: Any, *args: Any) -> Any:
     """Выполняет ``func`` в выделенном executor-потоке."""
     loop = asyncio.get_running_loop()
     return loop.run_in_executor(_runtime.get_executor(), func, *args)

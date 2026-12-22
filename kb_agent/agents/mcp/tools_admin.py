@@ -92,7 +92,7 @@ def _get_env() -> tuple[AppConfig, StateManager, Any]:
     input_model=AddSourceInput,
 )
 def kb_add_source_handler(_ctx: Any, args: AddSourceInput) -> Any:
-    config, state, llm = _get_env()
+    config, state, _llm = _get_env()
     source_type = args.source_type
     channel = args.channel
     enabled = bool(args.enabled)
@@ -172,7 +172,7 @@ def kb_add_source_handler(_ctx: Any, args: AddSourceInput) -> Any:
     input_model=RemoveSourceInput,
 )
 def kb_remove_source_handler(_ctx: Any, args: RemoveSourceInput) -> Any:
-    config, state, llm = _get_env()
+    config, state, _llm = _get_env()
     source_id = args.source_id
     if not source_id:
         return _error_result("invalid_argument", "Поле 'source_id' обязательно")
@@ -201,7 +201,7 @@ def kb_remove_source_handler(_ctx: Any, args: RemoveSourceInput) -> Any:
     input_model=EnableSourceInput,
 )
 def kb_enable_source_handler(_ctx: Any, args: EnableSourceInput) -> Any:
-    config, state, llm = _get_env()
+    config, state, _llm = _get_env()
     source_id = args.source_id
     enabled = bool(args.enabled)
     if not source_id:
@@ -232,7 +232,7 @@ def kb_enable_source_handler(_ctx: Any, args: EnableSourceInput) -> Any:
     input_model=UpdateProfileInput,
 )
 def kb_update_profile_handler(_ctx: Any, args: UpdateProfileInput) -> Any:
-    config, state, llm = _get_env()
+    config, state, _llm = _get_env()
     updates = args.updates
     if not isinstance(updates, dict):
         return _error_result("invalid_argument", "Поле 'updates' должно быть объектом.")
@@ -261,7 +261,7 @@ def kb_update_profile_handler(_ctx: Any, args: UpdateProfileInput) -> Any:
     input_model=RevertPromptInput,
 )
 def kb_revert_prompt_handler(_ctx: Any, args: RevertPromptInput) -> Any:
-    config, state, llm = _get_env()
+    config, state, _llm = _get_env()
     prompt_name = args.prompt_name
     version = args.version
     if not prompt_name:
@@ -292,7 +292,7 @@ def kb_revert_prompt_handler(_ctx: Any, args: RevertPromptInput) -> Any:
     input_model=RejectProposalInput,
 )
 def kb_reject_proposal_handler(_ctx: Any, args: RejectProposalInput) -> Any:
-    config, state, llm = _get_env()
+    config, state, _llm = _get_env()
     proposal_id = args.proposal_id
     reason = args.reason or ""
     if not proposal_id:
@@ -323,7 +323,7 @@ def kb_reject_proposal_handler(_ctx: Any, args: RejectProposalInput) -> Any:
     input_model=ProposeMergeInput,
 )
 def kb_propose_merge_handler(_ctx: Any, args: ProposeMergeInput) -> Any:
-    config, state, llm = _get_env()
+    config, state, _llm = _get_env()
     keep_id = str(args.keep_note_id or "").strip()
     drop_id = str(args.drop_note_id or "").strip()
     if not keep_id or not drop_id:

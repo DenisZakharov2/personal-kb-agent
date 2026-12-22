@@ -13,15 +13,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 from array import array
-from typing import Sequence
+from collections.abc import Sequence
 
-try:
-    import numpy as np
-
-    _HAS_NUMPY = True
-except ImportError:  # pragma: no cover - depends on environment
-    _HAS_NUMPY = False
+_HAS_NUMPY = importlib.util.find_spec("numpy") is not None
 
 
 def pack_vector(vec: Sequence[float]) -> bytes:
@@ -76,9 +72,9 @@ def cosine_scores_matrix(
         return [float(s) for s in scores]
 
     # Fallback без numpy
-    scores: list[float] = []
+    fallback_scores: list[float] = []
     for buf in vectors:
         v = array("f", buf)
         dot = _math.fsum(float(a) * float(b) for a, b in zip(v, q))
-        scores.append(dot)
-    return scores
+        fallback_scores.append(dot)
+    return fallback_scores

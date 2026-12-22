@@ -18,8 +18,8 @@ from kb_agent.agents.mcp import (
 )
 from kb_agent.agents.mcp.helpers import _error_result, _ok_text, _wrap_untrusted_note
 from kb_agent.agents.mcp.registry import REGISTRY, ToolSpec, ToolTier, register_tool
-from kb_agent.agents.mcp.runtime import _Runtime
-from kb_agent.agents.mcp.server import app, handle_call_tool, handle_list_tools, main, reset_runtime
+from kb_agent.agents.mcp.runtime import _Runtime, reset_runtime
+from kb_agent.agents.mcp.server import app, handle_call_tool, handle_list_tools, main
 
 __all__ = [
     "REGISTRY",

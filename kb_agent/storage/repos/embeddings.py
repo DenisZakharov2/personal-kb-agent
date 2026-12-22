@@ -8,10 +8,9 @@
 from __future__ import annotations
 
 import json
-from array import array
 from typing import Any
 
-from kb_agent.core.vector_math import cosine_scores_matrix, pack_vector, unpack_vector
+from kb_agent.core.vector_math import cosine_scores_matrix, pack_vector
 from kb_agent.storage.db import Database
 
 

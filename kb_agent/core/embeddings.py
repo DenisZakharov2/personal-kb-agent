@@ -540,7 +540,7 @@ class EmbeddingEngine:
         if not chunk_rows:
             return []
 
-        from kb_agent.core.vector_math import cosine_scores_matrix, unpack_vector
+        from kb_agent.core.vector_math import cosine_scores_matrix
 
         vectors: list[bytes] = []
         chunk_infos: list[dict] = []

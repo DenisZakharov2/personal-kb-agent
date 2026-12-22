@@ -55,7 +55,7 @@ def _get_env() -> tuple[AppConfig, StateManager, Any]:
     input_model=RememberInput,
 )
 def kb_remember_handler(_ctx: Any, args: RememberInput) -> Any:
-    config, state, llm = _get_env()
+    _config, state, _llm = _get_env()
     content = args.content
     if not content:
         return _error_result("invalid_argument", "Поле 'content' обязательно")
@@ -90,7 +90,7 @@ def kb_remember_handler(_ctx: Any, args: RememberInput) -> Any:
     input_model=RecallInput,
 )
 def kb_recall_handler(_ctx: Any, args: RecallInput) -> Any:
-    config, state, llm = _get_env()
+    config, state, _llm = _get_env()
     query = args.query
     if not query:
         return _error_result("invalid_argument", "Поле 'query' обязательно")
@@ -168,7 +168,7 @@ def kb_recall_handler(_ctx: Any, args: RecallInput) -> Any:
     input_model=ForgetInput,
 )
 def kb_forget_handler(_ctx: Any, args: ForgetInput) -> Any:
-    config, state, llm = _get_env()
+    _config, state, _llm = _get_env()
     target_id = args.memory_id
     if not target_id:
         return _error_result("invalid_argument", "Поле 'memory_id' обязательно")
@@ -185,7 +185,7 @@ def kb_forget_handler(_ctx: Any, args: ForgetInput) -> Any:
     input_model=SummarizeSessionInput,
 )
 def kb_summarize_session_handler(_ctx: Any, args: SummarizeSessionInput) -> Any:
-    config, state, llm = _get_env()
+    _config, state, llm = _get_env()
     session_id = str(args.session_id or "").strip()
     if not session_id:
         return _error_result("invalid_argument", "Поле 'session_id' обязательно")
