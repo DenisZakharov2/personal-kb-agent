@@ -30,8 +30,13 @@ class MemoryRepository:
         *,
         embedding_blob: bytes | None = None,
         embedding_model: str | None = None,
+        namespace: str = "default",
+        agent_id: str | None = None,
+        source_note_ids: list[str] | None = None,
     ) -> str:
         """Сохраняет факт в agent_memories (+ memories_fts). Возвращает memory_id."""
+        import json as _json
+
         conn = self.db.connect()
         memory_id = uuid.uuid4().hex
         expires_at = None
@@ -40,12 +45,15 @@ class MemoryRepository:
                 datetime.now(timezone.utc) + timedelta(days=ttl_days)
             ).strftime("%Y-%m-%d %H:%M:%S")
         importance = max(1, min(5, importance))
+        source_note_ids_json = (
+            _json.dumps(source_note_ids, ensure_ascii=False) if source_note_ids else None
+        )
         conn.execute(
             """
             INSERT INTO agent_memories
                 (memory_id, content, tags, importance, session_id, source, ttl_days, expires_at,
-                 embedding_blob, embedding_model)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 embedding_blob, embedding_model, namespace, agent_id, source_note_ids)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 memory_id,
@@ -58,6 +66,9 @@ class MemoryRepository:
                 expires_at,
                 embedding_blob,
                 embedding_model,
+                namespace,
+                agent_id,
+                source_note_ids_json,
             ),
         )
         conn.execute(
@@ -129,23 +140,37 @@ class MemoryRepository:
         session_id: str | None = None,
         limit: int = 5,
         min_importance: int = 1,
+        namespace: str = "default",
+        include_shared: bool = True,
     ) -> list[dict[str, Any]]:
-        """Возвращает релевантные воспоминания (FTS по content/tags, затем LIKE-fallback)."""
+        """Возвращает релевантные воспоминания (FTS по content/tags, затем LIKE-fallback).
+
+        По умолчанию ищет только в указанном ``namespace``. Если
+        ``include_shared=True``, также включает записи из ``namespace='default'``
+        (общая память всех агентов).
+        """
         conn = self.db.connect()
 
         rows: list[sqlite3.Row] = []
         words = [w for w in query.split() if len(w) > 2]
 
+        # Набор допустимых namespace для фильтрации.
+        namespaces: list[str] = [namespace]
+        if include_shared and namespace != "default":
+            namespaces.append("default")
+        ns_placeholders = ",".join("?" for _ in namespaces)
+
         if words:
             match_query = " ".join(f'"{w}"' for w in words)
-            sql = """
+            sql = f"""
                 SELECT m.* FROM memories_fts f
                 JOIN agent_memories m ON m.memory_id = f.memory_id
                 WHERE f MATCH ?
                   AND (m.expires_at IS NULL OR m.expires_at > datetime('now'))
                   AND m.importance >= ?
+                  AND m.namespace IN ({ns_placeholders})
             """
-            params: list = [match_query, min_importance]
+            params: list = [match_query, min_importance, *namespaces]
             if session_id:
                 sql += " AND m.session_id = ?"
                 params.append(session_id)
@@ -157,8 +182,11 @@ class MemoryRepository:
                 rows = []
 
         if not rows:
-            conditions = ["(expires_at IS NULL OR expires_at > datetime('now'))"]
-            params2: list = []
+            conditions = [
+                "(expires_at IS NULL OR expires_at > datetime('now'))",
+                f"namespace IN ({ns_placeholders})",
+            ]
+            params2: list = [*namespaces]
             if words:
                 like_parts = []
                 for w in words:
@@ -185,29 +213,32 @@ class MemoryRepository:
         self,
         session_id: str | None = None,
         limit: int = 20,
+        namespace: str = "default",
     ) -> list[dict[str, Any]]:
-        """Список воспоминаний (опционально фильтр по сессии)."""
+        """Список воспоминаний (опционально фильтр по сессии и namespace)."""
         conn = self.db.connect()
         if session_id:
             rows = conn.execute(
                 """
                 SELECT * FROM agent_memories
                 WHERE session_id = ?
+                AND namespace = ?
                 AND (expires_at IS NULL OR expires_at > datetime('now'))
                 ORDER BY created_at DESC
                 LIMIT ?
                 """,
-                (session_id, limit),
+                (session_id, namespace, limit),
             ).fetchall()
         else:
             rows = conn.execute(
                 """
                 SELECT * FROM agent_memories
-                WHERE (expires_at IS NULL OR expires_at > datetime('now'))
+                WHERE namespace = ?
+                AND (expires_at IS NULL OR expires_at > datetime('now'))
                 ORDER BY created_at DESC
                 LIMIT ?
                 """,
-                (limit,),
+                (namespace, limit),
             ).fetchall()
         return [dict(row) for row in rows]
 

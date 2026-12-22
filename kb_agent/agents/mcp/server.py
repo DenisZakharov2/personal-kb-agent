@@ -1,24 +1,37 @@
-"""Точка входа MCP-сервера: ``app``, ``handle_list_tools``, ``handle_call_tool``, ``main`` (Трек B2).
+"""Точка входа MCP-сервера: ``app``, ``handle_list_tools``, ``handle_call_tool``, ``main`` (Трек B2 + C).
 
 Диспетчер использует декларативный реестр ``REGISTRY`` вместо монолитного
 ``_LIST_TOOLS`` + ``if/elif`` цепочки. ``handle_call_tool`` занимает < 40 строк.
+
+Трек C добавляет:
+- MCP Resources (list_resources, list_resource_templates, read_resource)
+- MCP Prompts (list_prompts, get_prompt)
+- Streamable HTTP транспорт (опционально, --transport http)
 """
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 from typing import Any
 
 from mcp.server import Server
 from mcp.server.models import InitializationOptions
 from mcp.server.stdio import stdio_server
-from mcp.types import ServerCapabilities, ToolsCapability
+from mcp.types import (
+    PromptsCapability,
+    ResourcesCapability,
+    ServerCapabilities,
+    ToolsCapability,
+)
 from pydantic import ValidationError
 
 from kb_agent import __version__
 from kb_agent.agents.mcp.helpers import _error_result
+from kb_agent.agents.mcp.prompts import register_prompts_handlers
 from kb_agent.agents.mcp.registry import REGISTRY, get_spec
-from kb_agent.agents.mcp.runtime import run_in_executor
+from kb_agent.agents.mcp.resources import register_resources_handlers
+from kb_agent.agents.mcp.runtime import reset_runtime, run_in_executor
 from kb_agent.utils.logger import setup_logger
 
 logger = setup_logger("kb_agent.mcp.server")
@@ -29,7 +42,6 @@ app = Server("kb-agent")
 @app.list_tools()
 async def handle_list_tools() -> list[Any]:
     """Список доступных инструментов из реестра."""
-
     return [spec.to_tool() for spec in REGISTRY().values()]
 
 
@@ -74,8 +86,8 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
     return result
 
 
-async def main() -> None:
-    """Точка входа для MCP-сервера через stdio."""
+async def _run_stdio() -> None:
+    """Запуск MCP-сервера через stdio."""
     try:
         async with stdio_server() as (read_stream, write_stream):
             await app.run(
@@ -86,14 +98,117 @@ async def main() -> None:
                     server_version=__version__,
                     capabilities=ServerCapabilities(
                         tools=ToolsCapability(listChanged=False),
+                        resources=ResourcesCapability(subscribe=False, listChanged=False),
+                        prompts=PromptsCapability(listChanged=False),
                     ),
                 ),
             )
     finally:
-        # Явно закрываем соединение с SQLite при завершении сервера.
-        from kb_agent.agents.mcp.runtime import reset_runtime
-
         reset_runtime()
+
+
+async def _run_http(host: str, port: int) -> None:
+    """Запуск MCP-сервера через Streamable HTTP (опционально, Трек C5).
+
+    Безопасность:
+      - Бинд только на loopback по умолчанию.
+      - При не-loopback хосте обязателен KB_MCP_TOKEN.
+      - Все запросы при заданном токене проверяют Authorization: Bearer <token>.
+    """
+    import hmac
+    import os
+
+    from mcp.server.streamable_http import StreamableHTTPServerTransport
+
+    token = os.environ.get("KB_MCP_TOKEN", "")
+
+    # Инвариант безопасности: не-loopback без токена — запрет.
+    is_loopback = host in ("127.0.0.1", "localhost", "::1")
+    if not is_loopback and not token:
+        raise RuntimeError(
+            "KB_MCP_TOKEN обязателен для не-loopback хоста. "
+            "Установите переменную окружения KB_MCP_TOKEN."
+        )
+
+    def _verify_bearer(headers: dict[str, str]) -> bool:
+        if not token:
+            return True
+        auth = headers.get("authorization") or headers.get("Authorization") or ""
+        if not auth.startswith("Bearer "):
+            return False
+        provided = auth[len("Bearer "):]
+        return hmac.compare_digest(provided, token)
+
+    # StreamableHTTPServerTransport управляет жизненным циклом app.run.
+    transport = StreamableHTTPServerTransport(
+        str(app),
+
+    )
+
+    import anyio
+
+    async def _handle(request: Any) -> Any:
+        if token and not _verify_bearer(dict(request.headers)):
+            from starlette.responses import JSONResponse
+
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        await transport.handle_request(request)  # type: ignore[call-arg]
+
+    async with anyio.create_task_group():
+        import uvicorn
+        from starlette.applications import Starlette
+        from starlette.routing import Mount, Route
+
+        routes = [
+            Mount("/mcp", app=transport.handle_request),
+            Route("/mcp", endpoint=_handle, methods=["POST"]),
+        ]
+        starlette_app = Starlette(routes=routes)
+        config = uvicorn.Config(starlette_app, host=host, port=port, log_level="info")
+        server = uvicorn.Server(config)
+        await server.serve()
+
+
+async def main(transport: str = "stdio", host: str = "127.0.0.1", port: int = 8765) -> None:
+    """Точка входа MCP-сервера.
+
+    Args:
+        transport: "stdio" (по умолчанию) или "http".
+        host: Хост для HTTP-транспорта.
+        port: Порт для HTTP-транспорта.
+    """
+    # Регистрируем ресурсы и промпты (Трек C1, C2).
+    register_resources_handlers(app)
+    register_prompts_handlers(app)
+
+    if transport == "http":
+        await _run_http(host, port)
+    else:
+        await _run_stdio()
+
+
+def cli_main() -> None:
+    """CLI точка входа с аргументами --transport/--host/--port (Трек C5)."""
+    parser = argparse.ArgumentParser(prog="kb-agent mcp-serve")
+    parser.add_argument(
+        "--transport",
+        choices=["stdio", "http"],
+        default="stdio",
+        help="Транспорт MCP-сервера (по умолчанию stdio)",
+    )
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Хост для HTTP-транспорта (по умолчанию 127.0.0.1)",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8765,
+        help="Порт для HTTP-транспорта (по умолчанию 8765)",
+    )
+    args = parser.parse_args()
+    asyncio.run(main(transport=args.transport, host=args.host, port=args.port))
 
 
 if __name__ == "__main__":

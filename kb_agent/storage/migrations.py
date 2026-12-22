@@ -114,6 +114,36 @@ def _migrate_v34_embedding_blob_and_note_chunks(conn: sqlite3.Connection) -> Non
         raise
     logger.info("Миграция v34: embedding_blob, note_chunks, кэш эмбеддингов памяти")
 
+
+def _migrate_v35_agent_memory_namespaces(conn: sqlite3.Connection) -> None:
+    """Добавляет пространства имён и провенанс в agent_memories (Трек C5).
+
+    Колонки:
+      - namespace TEXT NOT NULL DEFAULT 'default' — изоляция памяти между агентами.
+      - agent_id TEXT — идентификатор агента-источника факта.
+      - source_note_ids TEXT — JSON-список note_id, из которых выведен факт.
+    Индекс idx_agent_memories_ns ускоряет фильтрацию по namespace.
+    Идемпотентна: повторный запуск не падает, если колонки уже existen.
+    """
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        mem_cols = {r[1] for r in conn.execute("PRAGMA table_info(agent_memories)").fetchall()}
+        if "namespace" not in mem_cols:
+            conn.execute("ALTER TABLE agent_memories ADD COLUMN namespace TEXT NOT NULL DEFAULT 'default'")
+        if "agent_id" not in mem_cols:
+            conn.execute("ALTER TABLE agent_memories ADD COLUMN agent_id TEXT")
+        if "source_note_ids" not in mem_cols:
+            conn.execute("ALTER TABLE agent_memories ADD COLUMN source_note_ids TEXT")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_agent_memories_ns ON agent_memories(namespace)"
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    logger.info("Миграция v35: namespace, agent_id, source_note_ids в agent_memories")
+
+
 _SCHEMA: list[tuple[int, str | object]] = [
     (
         1,
@@ -570,6 +600,10 @@ _SCHEMA: list[tuple[int, str | object]] = [
     (
         34,
         _migrate_v34_embedding_blob_and_note_chunks,
+    ),
+    (
+        35,
+        _migrate_v35_agent_memory_namespaces,
     ),
 ]
 

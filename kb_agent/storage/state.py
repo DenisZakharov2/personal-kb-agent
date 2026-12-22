@@ -442,10 +442,14 @@ class StateManager:
         *,
         embedding_blob: bytes | None = None,
         embedding_model: str | None = None,
+        namespace: str = "default",
+        agent_id: str | None = None,
+        source_note_ids: list[str] | None = None,
     ) -> str:
         return self._memory().add_memory(
             content, tags, importance, session_id, source, ttl_days,
             embedding_blob=embedding_blob, embedding_model=embedding_model,
+            namespace=namespace, agent_id=agent_id, source_note_ids=source_note_ids,
         )
 
     def touch_session(self, session_id: str) -> None:
@@ -466,17 +470,21 @@ class StateManager:
         session_id: str | None = None,
         limit: int = 5,
         min_importance: int = 1,
+        namespace: str = "default",
+        include_shared: bool = True,
     ) -> list[dict]:
         return self._memory().recall_memories(
             query, session_id, limit, min_importance,
+            namespace=namespace, include_shared=include_shared,
         )
 
     def list_memories(
         self,
         session_id: str | None = None,
         limit: int = 20,
+        namespace: str = "default",
     ) -> list[dict]:
-        return self._memory().list_memories(session_id, limit)
+        return self._memory().list_memories(session_id, limit, namespace=namespace)
 
     def forget_memory(self, memory_id: str) -> bool:
         return self._memory().forget_memory(memory_id)

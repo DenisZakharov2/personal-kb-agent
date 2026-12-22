@@ -24,7 +24,6 @@ from __future__ import annotations
 import typer
 
 from kb_agent import __version__
-from kb_agent.agents.mcp_server import main as mcp_main
 from kb_agent.cli.commands.ask import (
     ask_command,
     insights_command,
@@ -111,16 +110,36 @@ app.command(
 )(merge_command)
 
 
-# Команда MCP-сервера (Этап 4)
+# Команда MCP-сервера (Этап 4 + Трек C5: Streamable HTTP).
 @app.command(
     name="mcp-serve",
-    help="Запустить MCP-сервер для внешних агентов (чтение + pending-запись с подтверждением через CLI)",
+    help="Запустить MCP-сервер для внешних агентов (stdio или Streamable HTTP)",
 )
-def mcp_serve() -> None:
-    """Запускает MCP-сервер через stdio для доступа внешних агентов."""
+def mcp_serve(
+    transport: str = typer.Option(
+        "stdio",
+        "--transport",
+        "-t",
+        help="Транспорт: stdio или http",
+    ),
+    host: str = typer.Option(
+        "127.0.0.1",
+        "--host",
+        help="Хост для HTTP-транспорта (по умолчанию только localhost)",
+    ),
+    port: int = typer.Option(
+        8765,
+        "--port",
+        "-p",
+        help="Порт для HTTP-транспорта",
+    ),
+) -> None:
+    """Запускает MCP-сервер через stdio или Streamable HTTP для доступа внешних агентов."""
     import asyncio
 
-    asyncio.run(mcp_main())
+    from kb_agent.agents.mcp.server import main as mcp_main
+
+    asyncio.run(mcp_main(transport=transport, host=host, port=port))
 
 
 # Команды аудита/восстановления (Волна 1) — доступны как kb-agent <команда>

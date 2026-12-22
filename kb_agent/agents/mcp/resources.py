@@ -1,0 +1,246 @@
+"""Нативные MCP Resources и Resource Templates (Трек C1).
+
+Реализует:
+- ``list_resources()`` — 4 статических ресурса (profile, moc, digests/latest, metrics)
+- ``list_resource_templates()`` — 3 шаблона (notes/{note_id}, topics/{topic}, sessions/{session_id})
+- ``read_resource(uri)`` — чтение ресурса с проверкой приватности
+
+Все тексты заметок оборачиваются в ``<untrusted_note>`` (инвариант 4 AGENTS.md).
+Приватные заметки исключаются по умолчанию (include_private=False).
+Регистрируются через ``register_resources_handlers(app)`` из ``kb_agent.agents.mcp.server``.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+from urllib.parse import urlparse
+from uuid import UUID
+
+from mcp.types import Resource, ResourceTemplate
+
+from kb_agent.agents.mcp.helpers import _wrap_untrusted_note
+from kb_agent.agents.mcp.runtime import _runtime
+from kb_agent.config import AppConfig
+from kb_agent.core.digest import build_moc
+from kb_agent.core.metrics import get_metrics
+from kb_agent.storage.state import StateManager
+from kb_agent.utils.logger import setup_logger
+
+logger = setup_logger("kb_agent.mcp.resources")
+
+
+# ---------------------------------------------------------------------------
+# URI константы
+# ---------------------------------------------------------------------------
+
+PROFILE_URI = "kb://profile"
+MOC_URI = "kb://moc"
+DIGESTS_LATEST_URI = "kb://digests/latest"
+METRICS_URI = "kb://metrics"
+
+STATIC_RESOURCES: list[Resource] = [
+    Resource(
+        uri=PROFILE_URI,  # type: ignore[arg-type]
+        name="Профиль пользователя",
+        description="Актуальные темы, интересы и цели пользователя (без секретов)",
+        mimeType="application/json",
+    ),
+    Resource(
+        uri=MOC_URI,  # type: ignore[arg-type]
+        name="Карта содержания базы знаний",
+        description="MOC — обзор тем и заметок в базе знаний",
+        mimeType="text/markdown",
+    ),
+    Resource(
+        uri=DIGESTS_LATEST_URI,  # type: ignore[arg-type]
+        name="Последний дайджест",
+        description="Последний сгенерированный дайджест заметок",
+        mimeType="text/markdown",
+    ),
+    Resource(
+        uri=METRICS_URI,  # type: ignore[arg-type]
+        name="Метрики здоровья KB",
+        description="Снимок статистики и здоровья базы знаний",
+        mimeType="application/json",
+    ),
+]
+
+RESOURCE_TEMPLATES: list[ResourceTemplate] = [
+    ResourceTemplate(
+        uriTemplate="kb://notes/{note_id}",
+        name="Заметка",
+        description="Чтение конкретной заметки как ресурса",
+        mimeType="text/markdown",
+    ),
+    ResourceTemplate(
+        uriTemplate="kb://topics/{topic}",
+        name="Тема",
+        description="Сводка и список заметок по теме",
+        mimeType="application/json",
+    ),
+    ResourceTemplate(
+        uriTemplate="kb://sessions/{session_id}",
+        name="Сессия",
+        description="Саммари и факты конкретной сессии агента",
+        mimeType="application/json",
+    ),
+]
+
+
+# ---------------------------------------------------------------------------
+# Вспомогательные
+# ---------------------------------------------------------------------------
+
+def _get_env() -> tuple[AppConfig, StateManager, Any]:
+    _config, state, _llm = _runtime.get()
+    return _config, state, _llm
+
+
+def _is_valid_uuid(value: str) -> bool:
+    try:
+        UUID(str(value))
+        return True
+    except (ValueError, AttributeError):
+        return False
+
+
+def _read_profile(config: AppConfig) -> dict[str, Any]:
+    """Читает user_profile.yaml и возвращает только безопасные поля."""
+    try:
+        import yaml
+
+        profile_path = config.profile_file
+        if not profile_path.exists():
+            return {}
+        data = yaml.safe_load(profile_path.read_text(encoding="utf-8")) or {}
+        user = data.get("user", data) if isinstance(data, dict) else {}
+        # Только безопасные поля — без токенов, путей, секретов.
+        safe: dict[str, Any] = {}
+        for key in ("topics", "goals", "interests", "language"):
+            if key in user:
+                safe[key] = user[key]
+        return safe
+    except Exception:  # pragma: no cover - защита от битого профиля
+        logger.exception("Не удалось прочитать профиль пользователя")
+        return {}
+
+
+# ---------------------------------------------------------------------------
+# MCP Resource хендлеры
+# ---------------------------------------------------------------------------
+
+async def list_resources() -> list[Resource]:
+    """Возвращает список статических ресурсов."""
+    return STATIC_RESOURCES
+
+
+async def list_resource_templates() -> list[ResourceTemplate]:
+    """Возвращает список шаблонов ресурсов."""
+    return RESOURCE_TEMPLATES
+
+
+async def read_resource(uri: Any) -> str:
+    """Читает ресурс по URI."""
+    uri_str = str(uri)
+    parsed = urlparse(uri_str)
+    if parsed.scheme != "kb":
+        raise ValueError(f"Неподдерживаемая схема URI: {uri_str}")
+
+    path = parsed.path
+    config, state, _llm = _get_env()
+
+    if path == "/profile":
+        data = _read_profile(config)
+        return json.dumps(data, ensure_ascii=False, indent=2)
+
+    if path == "/moc":
+        result = build_moc(state, None, config, topic=None, all_topics=True)  # type: ignore[arg-type]
+        if isinstance(result, list):
+            return "\n".join(str(p) for p in result)
+        return str(result or "")
+
+    if path == "/digests/latest":
+        digests = state.list_digests(limit=1)
+        if not digests:
+            return "Дайджестов пока нет."
+        digest = digests[0]
+        file_path = digest.get("file_path")
+        if file_path:
+            from pathlib import Path as _Path
+
+            p = _Path(file_path)
+            if p.exists():
+                return p.read_text(encoding="utf-8")
+        return digest.get("content", "") or "(дайджест без содержимого)"
+
+    if path == "/metrics":
+        metrics = get_metrics(state)
+        return json.dumps(metrics, ensure_ascii=False, indent=2, default=str)
+
+    # --- Resource Templates ---
+
+    if path.startswith("/notes/"):
+        note_id = path[len("/notes/") :]
+        if not note_id:
+            raise ValueError("note_id не указан в URI")
+        note = state.get_note(note_id)
+        if note is None:
+            raise ValueError(f"Заметка не найдена: {note_id}")
+        if note.get("is_private"):
+            raise ValueError(f"Заметка {note_id} приватная и недоступна через ресурс")
+        content = note.get("content") or note.get("raw_content") or ""
+        title = note.get("title") or note_id
+        return _wrap_untrusted_note(content, note_id, title)
+
+    if path.startswith("/topics/"):
+        topic = path[len("/topics/") :]
+        if not topic:
+            raise ValueError("topic не указан в URI")
+        notes = state.list_notes_by_topic(
+            topic, limit=50, include_private=False
+        )
+        topics_result: list[dict[str, Any]] = [
+            {
+                "note_id": n.get("note_id"),
+                "title": n.get("title"),
+                "topic": n.get("topic"),
+                "tags": n.get("tags"),
+                "created_at": n.get("created_at"),
+            }
+            for n in notes
+        ]
+        return json.dumps({"topic": topic, "notes": topics_result}, ensure_ascii=False, indent=2)
+
+    if path.startswith("/sessions/"):
+        session_id = path[len("/sessions/") :]
+        if not session_id:
+            raise ValueError("session_id не указан в URI")
+        session_raw = state.get_session(session_id)
+        session: dict[str, Any] | None = session_raw if isinstance(session_raw, dict) else None
+        memories = state.list_memories(
+            session_id=session_id, limit=100, namespace="default"
+        )
+        session_result: Any = {
+            "session": session,
+            "memories": memories,
+        }
+        return json.dumps(session_result, ensure_ascii=False, indent=2, default=str)
+
+    raise ValueError(f"Неизвестный ресурс: {uri_str}")
+
+
+def register_resources_handlers(app: Any) -> None:
+    """Регистрирует хендлеры ресурсов на MCP-сервере."""
+
+    @app.list_resources()
+    async def _list_resources() -> list[Resource]:
+        return await list_resources()
+
+    @app.list_resource_templates()
+    async def _list_resource_templates() -> list[ResourceTemplate]:
+        return await list_resource_templates()
+
+    @app.read_resource()
+    async def _read_resource(uri: Any) -> str:
+        return await read_resource(uri)
