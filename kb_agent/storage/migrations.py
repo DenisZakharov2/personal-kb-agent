@@ -295,6 +295,187 @@ def _migrate_v37_entity_aliases(conn: sqlite3.Connection) -> None:
     logger.info("Миграция v37: таблица entity_aliases")
 
 
+def _migrate_v39_proactive_insights(conn: sqlite3.Connection) -> None:
+    """Создаёт таблицы проактивных авто-инсайтов (v0.7.0, схема v39).
+
+    Таблицы:
+      - proactive_settings (singleton id=1)
+      - project_contexts (включая chosen_approach_json и known_risks_json)
+      - proactive_insights
+      - proactive_trigger_state
+
+    Выполняется атомарно в BEGIN IMMEDIATE + SAVEPOINT. Идемпотентна.
+    """
+    from pathlib import Path as _Path
+    from kb_agent.storage.db import backup_before_migration
+
+    db_row = conn.execute("PRAGMA database_list").fetchone()
+    if db_row and len(db_row) >= 3 and db_row[2]:
+        try:
+            backup_before_migration(_Path(str(db_row[2])))
+        except Exception:  # noqa: BLE001
+            logger.warning("Не удалось создать бэкап перед миграцией v39")
+
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute("SAVEPOINT sp_v39_proactive")
+        default_triggers_json = (
+            '["cluster_convergence","decision_contradiction",'
+            '"blind_spot_risk","cross_domain_bridge","gap_closure"]'
+        )
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS proactive_settings (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+                preset TEXT NOT NULL DEFAULT 'balanced'
+                    CHECK (preset IN ('off', 'quiet', 'balanced', 'research', 'custom')),
+                delivery_channels_json TEXT NOT NULL DEFAULT
+                    '["mcp_session_start","digest","webui"]',
+                enabled_triggers_json TEXT NOT NULL DEFAULT '{default_triggers_json}',
+                default_threshold REAL NOT NULL DEFAULT 0.68
+                    CHECK (default_threshold BETWEEN 0.40 AND 0.95),
+                max_per_day INTEGER NOT NULL DEFAULT 3
+                    CHECK (max_per_day BETWEEN 0 AND 20),
+                max_per_project_week INTEGER NOT NULL DEFAULT 2
+                    CHECK (max_per_project_week BETWEEN 0 AND 20),
+                cooldown_days INTEGER NOT NULL DEFAULT 5
+                    CHECK (cooldown_days BETWEEN 1 AND 60),
+                window_days INTEGER NOT NULL DEFAULT 14
+                    CHECK (window_days BETWEEN 3 AND 90),
+                onboarding_completed INTEGER NOT NULL DEFAULT 0
+                    CHECK (onboarding_completed IN (0, 1)),
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute("INSERT OR IGNORE INTO proactive_settings (id) VALUES (1)")
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS project_contexts (
+                project_id TEXT PRIMARY KEY,
+                slug TEXT NOT NULL UNIQUE,
+                title TEXT NOT NULL,
+                goal TEXT NOT NULL,
+                chosen_approach_json TEXT NOT NULL DEFAULT '[]',
+                known_risks_json TEXT NOT NULL DEFAULT '[]',
+                open_questions_json TEXT NOT NULL DEFAULT '[]',
+                constraints_json TEXT NOT NULL DEFAULT '[]',
+                key_entities_json TEXT NOT NULL DEFAULT '[]',
+                related_topics_json TEXT NOT NULL DEFAULT '[]',
+                embedding_blob BLOB,
+                status TEXT NOT NULL DEFAULT 'active'
+                    CHECK (status IN ('active', 'paused', 'archived')),
+                priority INTEGER NOT NULL DEFAULT 2
+                    CHECK (priority BETWEEN 1 AND 3),
+                sensitivity_threshold REAL
+                    CHECK (
+                        sensitivity_threshold IS NULL
+                        OR sensitivity_threshold BETWEEN 0.40 AND 0.95
+                    ),
+                cooldown_days INTEGER
+                    CHECK (
+                        cooldown_days IS NULL
+                        OR cooldown_days BETWEEN 1 AND 60
+                    ),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_project_contexts_status
+                ON project_contexts(status, priority)
+            """
+        )
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS proactive_insights (
+                insight_id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL
+                    REFERENCES project_contexts(project_id) ON DELETE CASCADE,
+                trigger_type TEXT NOT NULL CHECK (
+                    trigger_type IN (
+                        'cluster_convergence',
+                        'decision_contradiction',
+                        'blind_spot_risk',
+                        'cross_domain_bridge',
+                        'gap_closure'
+                    )
+                ),
+                severity TEXT NOT NULL DEFAULT 'medium'
+                    CHECK (severity IN ('urgent', 'high', 'medium')),
+                title TEXT NOT NULL,
+                statement TEXT NOT NULL,
+                project_impact TEXT NOT NULL,
+                recommended_action TEXT NOT NULL DEFAULT '',
+                evidence_note_ids_json TEXT NOT NULL,
+                evidence_fingerprint TEXT NOT NULL UNIQUE,
+                embedding_blob BLOB,
+                trigger_score REAL NOT NULL,
+                novelty_score REAL NOT NULL,
+                utility_score REAL NOT NULL,
+                status TEXT NOT NULL DEFAULT 'unread' CHECK (
+                    status IN (
+                        'unread', 'shown', 'useful',
+                        'already_known', 'irrelevant', 'snoozed'
+                    )
+                ),
+                snooze_until TEXT,
+                shown_count INTEGER NOT NULL DEFAULT 0,
+                user_note TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_proactive_insights_queue
+                ON proactive_insights(status, severity, utility_score DESC, created_at DESC)
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_proactive_insights_project
+                ON proactive_insights(project_id, created_at DESC)
+            """
+        )
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS proactive_trigger_state (
+                project_id TEXT NOT NULL
+                    REFERENCES project_contexts(project_id) ON DELETE CASCADE,
+                trigger_type TEXT NOT NULL CHECK (
+                    trigger_type IN (
+                        'cluster_convergence',
+                        'decision_contradiction',
+                        'blind_spot_risk',
+                        'cross_domain_bridge',
+                        'gap_closure'
+                    )
+                ),
+                last_fired_at TEXT,
+                last_scanned_note_at TEXT,
+                consecutive_dismissals INTEGER NOT NULL DEFAULT 0,
+                effective_min_score REAL NOT NULL DEFAULT 0.68,
+                PRIMARY KEY (project_id, trigger_type)
+            )
+            """
+        )
+        conn.execute("RELEASE SAVEPOINT sp_v39_proactive")
+        conn.commit()
+    except Exception:
+        conn.execute("ROLLBACK TO SAVEPOINT sp_v39_proactive")
+        conn.rollback()
+        raise
+    logger.info("Миграция v39: таблицы проактивных авто-инсайтов созданы")
+
+
 _SCHEMA: list[tuple[int, str | object]] = [
     (
         1,
@@ -767,6 +948,10 @@ _SCHEMA: list[tuple[int, str | object]] = [
     (
         38,
         _migrate_v38_pending_and_links,
+    ),
+    (
+        39,
+        _migrate_v39_proactive_insights,
     ),
 ]
 

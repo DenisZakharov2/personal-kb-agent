@@ -45,6 +45,7 @@ def interview_init() -> None:
     try:
         state.init_db()
         ensure_prompt_seeded(config, state)
+        _configure_proactive_onboarding(interview, state)
     finally:
         state.close()
 
@@ -205,3 +206,37 @@ def interview_periodic() -> None:
     typer.echo(
         "Запустите 'kb-agent self-improve' для просмотра предложений по промптам и источникам."
     )
+
+
+def _configure_proactive_onboarding(
+    interview: InterviewManager,
+    state: StateManager,
+) -> None:
+    """Короткий шаг выбора режима проактивных авто-инсайтов в interview init."""
+    from kb_agent.storage.proactive import DEFAULT_CHANNELS, VALID_CHANNELS, VALID_PRESETS
+
+    typer.echo("\n--- Настройка проактивных авто-инсайтов (v0.7.0) ---")
+    preset_raw = interview.ask(
+        "Режим авто-инсайтов (off / quiet / balanced / research)",
+        default="balanced",
+    )
+    preset = (preset_raw or "balanced").strip().lower()
+    if preset not in VALID_PRESETS:
+        preset = "balanced"
+
+    channels = list(DEFAULT_CHANNELS)
+    if preset != "off":
+        channels_raw = interview.ask(
+            "Каналы доставки (mcp_session_start, digest, webui, manual_only)",
+            default=",".join(DEFAULT_CHANNELS),
+        )
+        parsed = [c.strip() for c in (channels_raw or "").split(",") if c.strip() in VALID_CHANNELS]
+        if parsed:
+            channels = parsed
+
+    state.proactive.configure_settings(
+        preset=preset,
+        delivery_channels=channels,
+        onboarding_completed=True,
+    )
+    typer.echo(f"Авто-инсайты настроены: пресет={preset}, каналы={', '.join(channels)}")

@@ -30,10 +30,10 @@ import typer
 from kb_agent import __version__
 from kb_agent.cli.commands.ask import (
     ask_command,
-    insights_command,
     search_command,
     update_app,
 )
+from kb_agent.cli.commands.insights import insights_app, projects_app
 from kb_agent.cli.commands.capture import capture_command
 from kb_agent.cli.commands.confirm import confirm_command
 from kb_agent.cli.commands.feedback import app as feedback_app
@@ -111,8 +111,15 @@ app.command(name="ask", help="Задать вопрос базе знаний и
     ask_command
 )
 app.command(name="search", help="Поиск заметок по запросу (список результатов)")(search_command)
-app.command(name="insights", help="Показать инсайты: повторяющиеся темы, связи между заметками")(
-    insights_command
+app.add_typer(
+    insights_app,
+    name="insights",
+    help="Инсайты: пассивный отчёт и проактивные авто-инсайты (config/scan/list/ack)",
+)
+app.add_typer(
+    projects_app,
+    name="projects",
+    help="Управление активными проектами для проактивных авто-инсайтов",
 )
 
 # Подключаем группу update с подкомандой check (Этап 3)

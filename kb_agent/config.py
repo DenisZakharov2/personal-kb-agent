@@ -216,6 +216,16 @@ class AppConfig(BaseModel):
         default="daily",
         description="Период дайджеста по расписанию: daily / weekly / all",
     )
+    proactive_insights_enabled: bool = Field(
+        default=True,
+        description="Глобальный рубильник проактивных авто-инсайтов (false отключает фичу)",
+    )
+    proactive_novelty_max_sim: float = Field(
+        default=0.85,
+        ge=0.5,
+        le=0.99,
+        description="Порог косинусного сходства для Novelty Gate проактивных инсайтов",
+    )
 
     # LLM
     llm_provider: str = Field(
@@ -455,6 +465,8 @@ def load_config(env_file: str | None = None) -> AppConfig:
         "KB_LOCAL_PROCESSING_MODE": "local_processing_mode",
         "KB_REDACT_FIELDS": "redact_fields",
         "KB_REDACT_SOURCES": "redact_sources",
+        "KB_PROACTIVE_INSIGHTS_ENABLED": "proactive_insights_enabled",
+        "KB_PROACTIVE_NOVELTY_MAX_SIM": "proactive_novelty_max_sim",
     }
 
     kwargs: dict[str, object] = {}

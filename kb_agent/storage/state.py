@@ -18,6 +18,7 @@ from typing_extensions import Self
 
 from kb_agent.storage.db import Database
 from kb_agent.storage.migrations import SCHEMA_VERSION, init_schema
+from kb_agent.storage.proactive import ProactiveRepository
 from kb_agent.storage.repos.embeddings import EmbeddingRepository
 from kb_agent.storage.repos.graph import GraphRepository
 from kb_agent.storage.repos.memory import MemoryRepository
@@ -130,6 +131,7 @@ class StateManager:
         self.graph = GraphRepository(self._db)
         self.memory = MemoryRepository(self._db)
         self.meta = MetaRepository(self._db)
+        self.proactive = ProactiveRepository(self._db)
 
     # ------------------------------------------------------------------ connect
     def connect(self) -> sqlite3.Connection:
@@ -141,6 +143,7 @@ class StateManager:
             self.graph = GraphRepository(self._db)
             self.memory = MemoryRepository(self._db)
             self.meta = MetaRepository(self._db)
+        self.proactive = ProactiveRepository(self._db)
         conn = self._db.connect()
         init_schema(conn)
         return conn
