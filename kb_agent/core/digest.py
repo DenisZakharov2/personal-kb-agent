@@ -153,11 +153,22 @@ def build_digest(
     notes = [n for n in notes if not llm.is_source_excluded(n.get("source_id"))]
     notes_md = _notes_to_markdown(notes)
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    # === D5: Целевые брифинги — подгружаем goals из user_profile.yaml ===
+    profile_goals = _load_profile_goals(config)
+    goals_section = ""
+    if profile_goals:
+        goals_section = (
+            "\n\n## Влияние на текущие цели\n\nАктивные цели пользователя:\n"
+            + "\n".join(f"- {g}" for g in profile_goals)
+            + "\n\nПри оценке значимости заметок учитывайте их связь с этими целями."
+        )
+
     user_prompt = f"""Период: {period} ({date_from or "все время"} — {date_to or "все время"}).
 Всего заметок: {len(notes)}.
 
 Заметки:
-{notes_md}
+{notes_md}{goals_section}
 
 Составьте дайджест согласно инструкции выше."""
     from kb_agent.utils.language import detect_language
@@ -280,3 +291,24 @@ def build_moc(
     target_path = _save_to_vault(vault_path, "", "MOC.md", moc_text)
     logger.info("MOC сохранён: %s", target_path)
     return str(target_path)
+
+
+def _load_profile_goals(config: AppConfig) -> list[str]:
+    """Загружает активные цели (goals) из user_profile.yaml (Трек D5)."""
+    try:
+        import yaml
+
+        profile_path = config.profile_file
+        if not profile_path.exists():
+            return []
+        data = yaml.safe_load(profile_path.read_text(encoding="utf-8")) or {}
+        user = data.get("user", data) if isinstance(data, dict) else {}
+        goals = user.get("goals", [])
+        if isinstance(goals, str):
+            return [g.strip() for g in goals.split(",") if g.strip()]
+        if isinstance(goals, list):
+            return [str(g).strip() for g in goals if str(g).strip()]
+        return []
+    except Exception:  # pragma: no cover - защита от битого профиля
+        logger.exception("Не удалось загрузить цели из профиля")
+        return []
