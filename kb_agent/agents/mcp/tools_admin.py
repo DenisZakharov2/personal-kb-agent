@@ -47,7 +47,9 @@ def _is_source_url_allowed(url: str) -> bool:
 
 
 class AddSourceInput(BaseModel):
-    source_type: str = Field(description="Тип источника (telegram/youtube/rss/web/email/local_files/x)")
+    source_type: str = Field(
+        description="Тип источника (telegram/youtube/rss/web/email/local_files/x)"
+    )
     channel: str = Field(description="Идентификатор канала/URL")
     enabled: bool = Field(default=True, description="Активен ли источник сразу")
 
@@ -327,13 +329,9 @@ def kb_propose_merge_handler(_ctx: Any, args: ProposeMergeInput) -> Any:
     keep_id = str(args.keep_note_id or "").strip()
     drop_id = str(args.drop_note_id or "").strip()
     if not keep_id or not drop_id:
-        return _error_result(
-            "invalid_argument", "Поля 'keep_note_id' и 'drop_note_id' обязательны"
-        )
+        return _error_result("invalid_argument", "Поля 'keep_note_id' и 'drop_note_id' обязательны")
     if keep_id == drop_id:
-        return _error_result(
-            "invalid_argument", "keep_note_id и drop_note_id должны различаться"
-        )
+        return _error_result("invalid_argument", "keep_note_id и drop_note_id должны различаться")
     keep_note = state.get_note(keep_id)
     drop_note = state.get_note(drop_id)
     if keep_note is None or drop_note is None:

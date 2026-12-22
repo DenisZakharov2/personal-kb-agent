@@ -219,7 +219,9 @@ def kb_link_notes_handler(_ctx: Any, args: LinkNotesInput) -> Any:
     if not source_id or not target_id:
         return _error_result("invalid_argument", "source_note_id и target_note_id обязательны")
     if source_id == target_id:
-        return _error_result("invalid_argument", "source_note_id и target_note_id должны различаться")
+        return _error_result(
+            "invalid_argument", "source_note_id и target_note_id должны различаться"
+        )
     if link_type not in ("related", "supports", "contradicts", "extends"):
         return _error_result(
             "invalid_argument",
@@ -239,9 +241,7 @@ def kb_link_notes_handler(_ctx: Any, args: LinkNotesInput) -> Any:
         logger.exception("Не удалось создать связь между заметками")
         return _error_result("internal_error", f"Ошибка создания связи: {exc}")
 
-    return _ok_text(
-        f"Связь создана: {source_id} --[{link_type}]--> {target_id}"
-    )
+    return _ok_text(f"Связь создана: {source_id} --[{link_type}]--> {target_id}")
 
 
 @register_tool(

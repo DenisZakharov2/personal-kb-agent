@@ -255,9 +255,7 @@ class QueueRepository:
         conn.commit()
 
     # ------------------------------------------------------------------- list
-    def list_queue(
-        self, state: str | None = None, limit: int = 100
-    ) -> list[dict[str, Any]]:
+    def list_queue(self, state: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
         """Возвращает элементы raw_queue, опционально отфильтрованные по состоянию."""
         conn = self.db.connect()
         if state:

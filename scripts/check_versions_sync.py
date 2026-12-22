@@ -19,15 +19,9 @@ def _extract(path: Path, pattern: str, label: str) -> str:
 
 
 def main() -> int:
-    pyproject_ver = _extract(
-        ROOT / "pyproject.toml", r'^version\s*=\s*"([^"]+)"', "pyproject.toml"
-    )
-    skill_ver = _extract(
-        ROOT / "SKILL.md", r'^version:\s*"([^"]+)"', "SKILL.md"
-    )
-    changelog_ver = _extract(
-        ROOT / "CHANGELOG.md", r"^##\s+\[(\d+\.\d+\.\d+)\]", "CHANGELOG.md"
-    )
+    pyproject_ver = _extract(ROOT / "pyproject.toml", r'^version\s*=\s*"([^"]+)"', "pyproject.toml")
+    skill_ver = _extract(ROOT / "SKILL.md", r'^version:\s*"([^"]+)"', "SKILL.md")
+    changelog_ver = _extract(ROOT / "CHANGELOG.md", r"^##\s+\[(\d+\.\d+\.\d+)\]", "CHANGELOG.md")
 
     versions = {
         "pyproject.toml": pyproject_ver,

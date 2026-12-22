@@ -88,7 +88,11 @@ def _search_item_from_hit(hit: dict[str, Any], relevance_reason: str) -> Any:
 
 
 # Backward-compat alias
-def tool_spec_from_handler(handler: Any, *, name: str, description: str, tier: Any, input_model: Any) -> ToolSpec:
+def tool_spec_from_handler(
+    handler: Any, *, name: str, description: str, tier: Any, input_model: Any
+) -> ToolSpec:
     from kb_agent.agents.mcp.registry import ToolSpec as _TS
 
-    return _TS(name=name, description=description, tier=tier, input_model=input_model, handler=handler)
+    return _TS(
+        name=name, description=description, tier=tier, input_model=input_model, handler=handler
+    )

@@ -220,9 +220,7 @@ class NotesRepository:
             if keep_row is None or drop_row is None:
                 if own_transaction:
                     conn.rollback()
-                raise ValueError(
-                    f"Заметка не найдена: keep={keep_note_id}, drop={drop_note_id}"
-                )
+                raise ValueError(f"Заметка не найдена: keep={keep_note_id}, drop={drop_note_id}")
 
             conn.execute(
                 """

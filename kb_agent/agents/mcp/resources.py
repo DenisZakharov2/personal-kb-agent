@@ -92,6 +92,7 @@ RESOURCE_TEMPLATES: list[ResourceTemplate] = [
 # Вспомогательные
 # ---------------------------------------------------------------------------
 
+
 def _get_env() -> tuple[AppConfig, StateManager, Any]:
     _config, state, _llm = _runtime.get()
     return _config, state, _llm
@@ -129,6 +130,7 @@ def _read_profile(config: AppConfig) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # MCP Resource хендлеры
 # ---------------------------------------------------------------------------
+
 
 async def list_resources() -> list[Resource]:
     """Возвращает список статических ресурсов."""
@@ -197,9 +199,7 @@ async def read_resource(uri: Any) -> str:
         topic = path[len("/topics/") :]
         if not topic:
             raise ValueError("topic не указан в URI")
-        notes = state.list_notes_by_topic(
-            topic, limit=50, include_private=False
-        )
+        notes = state.list_notes_by_topic(topic, limit=50, include_private=False)
         topics_result: list[dict[str, Any]] = [
             {
                 "note_id": n.get("note_id"),
@@ -218,9 +218,7 @@ async def read_resource(uri: Any) -> str:
             raise ValueError("session_id не указан в URI")
         session_raw = state.get_session(session_id)
         session: dict[str, Any] | None = session_raw if isinstance(session_raw, dict) else None
-        memories = state.list_memories(
-            session_id=session_id, limit=100, namespace="default"
-        )
+        memories = state.list_memories(session_id=session_id, limit=100, namespace="default")
         session_result: Any = {
             "session": session,
             "memories": memories,

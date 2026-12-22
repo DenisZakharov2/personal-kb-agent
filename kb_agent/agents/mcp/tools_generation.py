@@ -52,7 +52,9 @@ def kb_digest_handler(_ctx: Any, args: DigestInput) -> Any:
     except Exception as exc:
         import logging
 
-        logging.getLogger("kb_agent.mcp.tools_generation").exception("Ошибка формирования дайджеста")
+        logging.getLogger("kb_agent.mcp.tools_generation").exception(
+            "Ошибка формирования дайджеста"
+        )
         return _error_result("internal_error", f"Не удалось сформировать дайджест: {exc}")
 
 

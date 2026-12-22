@@ -78,18 +78,14 @@ def main(
 app.add_typer(interview_app, name="interview", help="Вводное интервью и профиль пользователя")
 app.add_typer(process_app, name="process", help="Конвейер наполнения базы знаний")
 app.add_typer(feedback_app, name="feedback", help="Обратная связь по заметкам и ответам")
-app.add_typer(
-    self_improve_app, name="self-improve", help="Самоулучшение под наблюдением человека"
-)
+app.add_typer(self_improve_app, name="self-improve", help="Самоулучшение под наблюдением человека")
 app.add_typer(sources_app, name="sources", help="Управление источниками данных")
 
 # Подключаем отдельные команды Этапа 4
 app.command(name="confirm", help="Подтвердить и применить pending-запрос write-операции")(
     confirm_command
 )
-app.command(name="pending", help="Показать список pending-запросов write-операций")(
-    pending_command
-)
+app.command(name="pending", help="Показать список pending-запросов write-операций")(pending_command)
 
 # Подключаем отдельные команды Этапа 3
 app.command(name="ask", help="Задать вопрос базе знаний и получить ответ со ссылками на заметки")(

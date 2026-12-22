@@ -66,15 +66,21 @@ class GetProposalInput(BaseModel):
 class SemanticSearchInput(BaseModel):
     query: str = Field(description="Поисковый запрос на естественном языке")
     limit: int = Field(default=10, ge=1, le=50, description="Максимум результатов")
-    min_similarity: float = Field(default=0.3, ge=0.0, le=1.0, description="Минимальное косинусное сходство")
+    min_similarity: float = Field(
+        default=0.3, ge=0.0, le=1.0, description="Минимальное косинусное сходство"
+    )
 
 
 class HybridSearchInput(BaseModel):
     query: str = Field(description="Поисковый запрос на естественном языке")
     limit: int = Field(default=10, ge=1, le=50, description="Максимум результатов")
-    min_similarity: float = Field(default=0.3, ge=0.0, le=1.0, description="Минимальное косинусное сходство")
+    min_similarity: float = Field(
+        default=0.3, ge=0.0, le=1.0, description="Минимальное косинусное сходство"
+    )
     fts_limit: int = Field(default=20, ge=1, le=100, description="Лимит для FTS5 части")
-    alpha: float = Field(default=0.6, ge=0.0, le=1.0, description="Вес FTS в комбинированной оценке")
+    alpha: float = Field(
+        default=0.6, ge=0.0, le=1.0, description="Вес FTS в комбинированной оценке"
+    )
     rerank: bool = Field(default=False, description="Переоценить выдачу cross-encoder")
 
 
@@ -156,9 +162,7 @@ class SearchItem(BaseModel):
         default="",
         description="Объяснение релевантности",
     )
-    entities: list[str] = Field(
-        default_factory=list, description="Сущности заметки"
-    )
+    entities: list[str] = Field(default_factory=list, description="Сущности заметки")
     key_claims: list[str] = Field(default_factory=list, description="Ключевые утверждения")
     confidence: float | None = Field(default=None, description="Уверенность суммаризации (0.0-1.0)")
 
@@ -347,9 +351,7 @@ def kb_search_handler(_ctx: Any, args: SearchInput) -> Any:
         preview = (search_item.content_preview or "").strip()
         if preview:
             lines.append(f"  Содержимое: {preview}")
-    result_text = (
-        "\n".join(lines) if lines else "В базе недостаточно данных по вашему запросу."
-    )
+    result_text = "\n".join(lines) if lines else "В базе недостаточно данных по вашему запросу."
     return [TextContent(type="text", text=result_text)], search_output.model_dump()
 
 
@@ -370,8 +372,7 @@ def kb_get_note_handler(_ctx: Any, args: NoteInput) -> Any:
     if bool(note.get("is_private", 0)):
         return _error_result(
             "forbidden",
-            f"Заметка {note_id} помечена как приватная и недоступна "
-            "внешнему агенту через MCP.",
+            f"Заметка {note_id} помечена как приватная и недоступна внешнему агенту через MCP.",
         )
 
     note_output = NoteOutput(
@@ -594,11 +595,7 @@ def kb_metrics_handler(_ctx: Any, args: SourcesStatusInput) -> Any:
     except Exception as exc:
         logger.exception("Ошибка получения метрик")
         return _error_result("internal_error", f"Не удалось получить метрики: {exc}")
-    text = (
-        "## Метрики базы знаний\n```json\n"
-        + json_dumps(metrics)
-        + "\n```"
-    )
+    text = "## Метрики базы знаний\n```json\n" + json_dumps(metrics) + "\n```"
     return (
         [TextContent(type="text", text=text)],
         metrics,
@@ -708,9 +705,7 @@ def kb_hybrid_search_handler(_ctx: Any, args: HybridSearchInput) -> Any:
         if bool(args.rerank or getattr(config, "reranker_enabled", False)):
             from kb_agent.core.reranker import rerank_hits
 
-            hybrid_results = rerank_hits(
-                query, hybrid_results, _runtime.get_reranker(config)
-            )
+            hybrid_results = rerank_hits(query, hybrid_results, _runtime.get_reranker(config))
         lines = [f"## Гибридный поиск: {query}", f"Найдено: {len(hybrid_results)}", ""]
         hybrid_items: list[Any] = []
         for hit in hybrid_results:

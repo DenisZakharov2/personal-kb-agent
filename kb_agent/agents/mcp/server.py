@@ -136,13 +136,12 @@ async def _run_http(host: str, port: int) -> None:
         auth = headers.get("authorization") or headers.get("Authorization") or ""
         if not auth.startswith("Bearer "):
             return False
-        provided = auth[len("Bearer "):]
+        provided = auth[len("Bearer ") :]
         return hmac.compare_digest(provided, token)
 
     # StreamableHTTPServerTransport управляет жизненным циклом app.run.
     transport = StreamableHTTPServerTransport(
         str(app),
-
     )
 
     import anyio

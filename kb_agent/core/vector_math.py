@@ -40,9 +40,7 @@ def unpack_vector(buf: bytes) -> list[float]:
     return list(array("f", buf))
 
 
-def cosine_scores_matrix(
-    vectors: list[bytes], query_vec: Sequence[float], dim: int
-) -> list[float]:
+def cosine_scores_matrix(vectors: list[bytes], query_vec: Sequence[float], dim: int) -> list[float]:
     """Возвращает косинусное сходство каждого вектора из ``vectors`` с ``query_vec``.
 
     Векторы в ``vectors`` уже L2-нормализованы (упакованы через ``pack_vector``),
@@ -64,9 +62,7 @@ def cosine_scores_matrix(
     if _HAS_NUMPY:
         import numpy as np
 
-        mat = np.frombuffer(b"".join(vectors), dtype=np.float32).reshape(
-            len(vectors), dim
-        )
+        mat = np.frombuffer(b"".join(vectors), dtype=np.float32).reshape(len(vectors), dim)
         q_arr = np.array(q, dtype=np.float32)
         scores = mat @ q_arr
         return [float(s) for s in scores]

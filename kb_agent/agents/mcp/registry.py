@@ -35,7 +35,15 @@ class ToolTier(str, Enum):
 class ToolSpec:
     """Спецификация одного MCP-инструмента."""
 
-    __slots__ = ("annotations", "description", "handler", "input_model", "name", "output_schema", "tier")
+    __slots__ = (
+        "annotations",
+        "description",
+        "handler",
+        "input_model",
+        "name",
+        "output_schema",
+        "tier",
+    )
 
     def __init__(
         self,

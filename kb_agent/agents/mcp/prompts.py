@@ -110,7 +110,9 @@ PROMPT_SPECS: dict[str, dict[str, Any]] = {
     "kb_brief": {
         "arguments": [
             PromptArgument(name="topic", description="Тема для анализа", required=True),
-            PromptArgument(name="period", description="Период (weekly/monthly/all)", required=False),
+            PromptArgument(
+                name="period", description="Период (weekly/monthly/all)", required=False
+            ),
             PromptArgument(name="lang", description="Язык (ru/en)", required=False),
         ],
     },
@@ -128,7 +130,9 @@ PROMPT_SPECS: dict[str, dict[str, Any]] = {
     },
     "kb_literature_review": {
         "arguments": [
-            PromptArgument(name="query", description="Поисковый запрос для обзора литературы", required=True),
+            PromptArgument(
+                name="query", description="Поисковый запрос для обзора литературы", required=True
+            ),
             PromptArgument(name="lang", description="Язык (ru/en)", required=False),
         ],
     },
@@ -187,7 +191,5 @@ def register_prompts_handlers(app: Any) -> None:
         return await list_prompts()
 
     @app.get_prompt()
-    async def _get_prompt(
-        name: str, arguments: dict[str, Any] | None = None
-    ) -> GetPromptResult:
+    async def _get_prompt(name: str, arguments: dict[str, Any] | None = None) -> GetPromptResult:
         return await get_prompt(name, arguments)

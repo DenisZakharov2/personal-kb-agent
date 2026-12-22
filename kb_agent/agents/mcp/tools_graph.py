@@ -34,7 +34,9 @@ class ExportGraphInput(BaseModel):
 
 
 class DetectContradictionsInput(BaseModel):
-    topic: str | None = Field(default=None, description="Тема для проверки (без параметра — все темы)")
+    topic: str | None = Field(
+        default=None, description="Тема для проверки (без параметра — все темы)"
+    )
 
 
 def _get_env() -> tuple[AppConfig, StateManager, Any]:
@@ -128,9 +130,7 @@ def kb_detect_contradictions_handler(_ctx: Any, args: DetectContradictionsInput)
     _config, state, llm = _get_env()
     topic = args.topic
     try:
-        report = ContradictionDetector(state, llm).detect(
-            topic=topic, include_private=False
-        )
+        report = ContradictionDetector(state, llm).detect(topic=topic, include_private=False)
     except Exception as exc:
         import logging
 

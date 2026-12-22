@@ -134,9 +134,7 @@ class EmbeddingRepository:
         conn.commit()
 
     # --------------------------------------------------- note_chunks get
-    def get_note_chunks(
-        self, note_id: str, limit: int = 100
-    ) -> list[dict[str, Any]]:
+    def get_note_chunks(self, note_id: str, limit: int = 100) -> list[dict[str, Any]]:
         conn = self.db.connect()
         rows = conn.execute(
             """

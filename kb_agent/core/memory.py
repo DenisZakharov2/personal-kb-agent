@@ -133,16 +133,12 @@ class MemoryEngine:
                         memory = ranked[idx]
                         memory["semantic_score"] = round(max(0.0, sim), 4)
                         importance_norm = float(memory.get("importance") or 1) / 5.0
-                        memory["_final_score"] = (
-                            0.7 * max(0.0, sim) + 0.3 * importance_norm
-                        )
+                        memory["_final_score"] = 0.7 * max(0.0, sim) + 0.3 * importance_norm
                 else:
                     # Fallback для старых записей без embedding_blob — считаем на лету
                     # и дописываем кэш в БД.
                     def _score(memory: dict) -> float:
-                        embedded = engine.embed(
-                            str(memory.get("content") or ""), is_query=False
-                        )
+                        embedded = engine.embed(str(memory.get("content") or ""), is_query=False)
                         cosine = (
                             _cosine_similarity(query_result.embedding, embedded.embedding)
                             if embedded is not None
@@ -168,9 +164,7 @@ class MemoryEngine:
                                     embedding_model=engine.model_name,
                                 )
                         except Exception:
-                            logger.exception(
-                                "Не удалось кэшировать эмбеддинг памяти в БД"
-                            )
+                            logger.exception("Не удалось кэшировать эмбеддинг памяти в БД")
                         return final
 
                     ranked.sort(key=_score, reverse=True)

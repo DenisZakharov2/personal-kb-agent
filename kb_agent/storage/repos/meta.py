@@ -436,9 +436,7 @@ class MetaRepository:
             return False
         invalid = set(fields) - self.ALLOWED_PROPOSAL_FIELDS
         if invalid:
-            raise ValueError(
-                f"Недопустимые поля для обновления предложения: {invalid}"
-            )
+            raise ValueError(f"Недопустимые поля для обновления предложения: {invalid}")
         c = conn or self.db.connect()
         own = conn is None
         try:
@@ -524,8 +522,6 @@ class MetaRepository:
         ):
             row = conn.execute(f"SELECT COUNT(*) AS c FROM {table}").fetchone()
             result[table] = row["c"] if row else 0
-        row = conn.execute(
-            "SELECT state, COUNT(*) AS c FROM raw_queue GROUP BY state"
-        ).fetchall()
+        row = conn.execute("SELECT state, COUNT(*) AS c FROM raw_queue GROUP BY state").fetchall()
         result["queue_by_state"] = {r["state"]: r["c"] for r in row}
         return result

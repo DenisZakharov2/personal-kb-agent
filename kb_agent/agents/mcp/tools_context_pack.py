@@ -116,7 +116,9 @@ def kb_context_pack_handler(_ctx: Any, args: ContextPackInput) -> Any:
     # Семантический поиск по чанкам.
     try:
         # Используем семантический поиск через EmbeddingRepository
-        chunk_hits = state.embeddings.semantic_search_chunks(state, task, limit=20, min_similarity=0.3, include_private=False)  # type: ignore[attr-defined]
+        chunk_hits = state.embeddings.semantic_search_chunks(
+            state, task, limit=20, min_similarity=0.3, include_private=False
+        )  # type: ignore[attr-defined]
     except Exception:
         logger.exception("Ошибка семантического поиска чанков")
         chunk_hits = []
@@ -258,8 +260,10 @@ def kb_context_pack_handler(_ctx: Any, args: ContextPackInput) -> Any:
         for c in contradictions_section:
             text_parts.append(f"- {c['source_note_id']} contradicts {c['target_note_id']}")
 
-    return _ok_text("\n".join(text_parts)).model_dump() if False else _build_result(
-        text="\n".join(text_parts), structured_content=structured
+    return (
+        _ok_text("\n".join(text_parts)).model_dump()
+        if False
+        else _build_result(text="\n".join(text_parts), structured_content=structured)
     )
 
 

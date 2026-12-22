@@ -43,9 +43,7 @@ def detect_contradictions_command(
                 f"найдено противоречий: {len(report['contradictions'])}"
             )
             for item in report["contradictions"]:
-                typer.echo(
-                    f"- {item['note_id_1']} ↔ {item['note_id_2']}: {item['reason']}"
-                )
+                typer.echo(f"- {item['note_id_1']} ↔ {item['note_id_2']}: {item['reason']}")
     finally:
         state.close()
 
@@ -81,9 +79,7 @@ def export_graph_command(
             else:
                 lines = ["# Граф знаний (экспорт)", ""]
                 titles = {
-                    n["id"]: n.get("title", n["id"])
-                    for n in graph["nodes"]
-                    if n["type"] == "note"
+                    n["id"]: n.get("title", n["id"]) for n in graph["nodes"] if n["type"] == "note"
                 }
                 outgoing: dict[str, list[dict]] = {}
                 for edge in graph["edges"]:

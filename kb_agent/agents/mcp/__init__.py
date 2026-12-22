@@ -8,7 +8,6 @@
 декоратор ``@register_tool``.
 """
 
-
 from kb_agent.agents.mcp import (
     tools_admin,
     tools_agent_write,

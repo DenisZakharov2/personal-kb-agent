@@ -97,9 +97,7 @@ def _migrate_v34_embedding_blob_and_note_chunks(conn: sqlite3.Connection) -> Non
             )
             """
         )
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_note_chunks_note_id ON note_chunks(note_id)"
-        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_note_chunks_note_id ON note_chunks(note_id)")
 
         # 3. Кэш эмбеддингов в agent_memories
         mem_cols = {r[1] for r in conn.execute("PRAGMA table_info(agent_memories)").fetchall()}
@@ -129,7 +127,9 @@ def _migrate_v35_agent_memory_namespaces(conn: sqlite3.Connection) -> None:
     try:
         mem_cols = {r[1] for r in conn.execute("PRAGMA table_info(agent_memories)").fetchall()}
         if "namespace" not in mem_cols:
-            conn.execute("ALTER TABLE agent_memories ADD COLUMN namespace TEXT NOT NULL DEFAULT 'default'")
+            conn.execute(
+                "ALTER TABLE agent_memories ADD COLUMN namespace TEXT NOT NULL DEFAULT 'default'"
+            )
         if "agent_id" not in mem_cols:
             conn.execute("ALTER TABLE agent_memories ADD COLUMN agent_id TEXT")
         if "source_note_ids" not in mem_cols:

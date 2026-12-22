@@ -162,9 +162,7 @@ class GraphRepository:
         return [dict(row) for row in rows]
 
     # -------------------------------------------------------------- add link
-    def add_link(
-        self, source_note_id: str, target_note_id: str, link_type: str
-    ) -> None:
+    def add_link(self, source_note_id: str, target_note_id: str, link_type: str) -> None:
         conn = self.db.connect()
         conn.execute(
             """

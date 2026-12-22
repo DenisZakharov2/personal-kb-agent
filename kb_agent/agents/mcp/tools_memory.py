@@ -30,7 +30,9 @@ class RememberInput(BaseModel):
 class RecallInput(BaseModel):
     query: str = Field(description="Поисковый запрос по фактам и тегам")
     session_id: str | None = Field(default=None, description="Фильтр по сессии")
-    current_session_id: str | None = Field(default=None, description="Текущая сессия для приоритета")
+    current_session_id: str | None = Field(
+        default=None, description="Текущая сессия для приоритета"
+    )
     limit: int = Field(default=5, ge=1, le=20, description="Максимум результатов")
     min_importance: int = Field(default=1, ge=1, le=5, description="Минимальная важность (1–5)")
     include_kb: bool = Field(default=True, description="Искать также в основной базе знаний")
@@ -114,9 +116,7 @@ def kb_recall_handler(_ctx: Any, args: RecallInput) -> Any:
         tags = m.get("tags") or ""
         tag_list = [t.strip() for t in tags.split(",") if t.strip()]
         content = m.get("content") or ""
-        lines.append(
-            f"- [{m['memory_id']}] {content[:200]}{'…' if len(content) > 200 else ''}"
-        )
+        lines.append(f"- [{m['memory_id']}] {content[:200]}{'…' if len(content) > 200 else ''}")
         if tag_list:
             lines.append(f"    теги: {', '.join(tag_list)} | важность: {m['importance']}")
         if m.get("session_id"):

@@ -208,8 +208,12 @@ class StateManager:
         published_at: str | None = None,
     ) -> bool:
         return self._queue().update_queue_item_content(
-            source_id, external_id, title=title, raw_text=raw_text,
-            raw_hash=raw_hash, published_at=published_at,
+            source_id,
+            external_id,
+            title=title,
+            raw_text=raw_text,
+            raw_hash=raw_hash,
+            published_at=published_at,
         )
 
     def set_queue_item_note_id(self, queue_id: int, note_id: str) -> None:
@@ -249,9 +253,7 @@ class StateManager:
     def release_lease(self, queue_id: int) -> None:
         self._queue().release_lease(queue_id)
 
-    def list_queue(
-        self, state: str | None = None, limit: int = 100
-    ) -> list[dict]:
+    def list_queue(self, state: str | None = None, limit: int = 100) -> list[dict]:
         return self._queue().list_queue(state, limit)
 
     # =========================================================================
@@ -276,11 +278,20 @@ class StateManager:
         conn: sqlite3.Connection | None = None,
     ) -> None:
         self._notes().index_note(
-            note_id, title, tags, topic, content,
-            source_id=source_id, external_id=external_id,
-            canonical_url=canonical_url, file_path=file_path,
-            content_hash=content_hash, revision=revision,
-            is_private=is_private, is_archived=is_archived, conn=conn,
+            note_id,
+            title,
+            tags,
+            topic,
+            content,
+            source_id=source_id,
+            external_id=external_id,
+            canonical_url=canonical_url,
+            file_path=file_path,
+            content_hash=content_hash,
+            revision=revision,
+            is_private=is_private,
+            is_archived=is_archived,
+            conn=conn,
         )
 
     def remove_from_index(self, note_id: str) -> None:
@@ -298,9 +309,13 @@ class StateManager:
         conn: sqlite3.Connection | None = None,
     ) -> None:
         self._notes().save_raw_content(
-            note_id, raw_content,
-            source_id=source_id, external_id=external_id,
-            canonical_url=canonical_url, raw_hash=raw_hash, conn=conn,
+            note_id,
+            raw_content,
+            source_id=source_id,
+            external_id=external_id,
+            canonical_url=canonical_url,
+            raw_hash=raw_hash,
+            conn=conn,
         )
 
     def get_raw_content(self, note_id: str) -> dict | None:
@@ -338,10 +353,15 @@ class StateManager:
         offset: int = 0,
     ) -> list[dict]:
         return self._notes().search(
-            query, limit,
-            source_id=source_id, topic=topic, tags=tags,
-            date_from=date_from, date_to=date_to,
-            include_archived=include_archived, include_private=include_private,
+            query,
+            limit,
+            source_id=source_id,
+            topic=topic,
+            tags=tags,
+            date_from=date_from,
+            date_to=date_to,
+            include_archived=include_archived,
+            include_private=include_private,
             offset=offset,
         )
 
@@ -359,9 +379,13 @@ class StateManager:
     ) -> int:
         return self._notes().count(
             query,
-            source_id=source_id, topic=topic, tags=tags,
-            date_from=date_from, date_to=date_to,
-            include_archived=include_archived, include_private=include_private,
+            source_id=source_id,
+            topic=topic,
+            tags=tags,
+            date_from=date_from,
+            date_to=date_to,
+            include_archived=include_archived,
+            include_private=include_private,
         )
 
     def get_note(self, note_id: str) -> dict | None:
@@ -371,7 +395,9 @@ class StateManager:
         self, topic: str, *, limit: int = 200, include_private: bool = True
     ) -> list[dict]:
         return self._notes().list_notes_by_topic(
-            topic, limit=limit, include_private=include_private,
+            topic,
+            limit=limit,
+            include_private=include_private,
         )
 
     def list_notes_by_period(
@@ -416,7 +442,9 @@ class StateManager:
         include_private: bool = False,
     ) -> list[dict]:
         return self._graph().get_notes_by_entity(
-            name, limit, include_private=include_private,
+            name,
+            limit,
+            include_private=include_private,
         )
 
     def list_entities(self, limit: int = 200) -> list[dict]:
@@ -447,9 +475,17 @@ class StateManager:
         source_note_ids: list[str] | None = None,
     ) -> str:
         return self._memory().add_memory(
-            content, tags, importance, session_id, source, ttl_days,
-            embedding_blob=embedding_blob, embedding_model=embedding_model,
-            namespace=namespace, agent_id=agent_id, source_note_ids=source_note_ids,
+            content,
+            tags,
+            importance,
+            session_id,
+            source,
+            ttl_days,
+            embedding_blob=embedding_blob,
+            embedding_model=embedding_model,
+            namespace=namespace,
+            agent_id=agent_id,
+            source_note_ids=source_note_ids,
         )
 
     def touch_session(self, session_id: str) -> None:
@@ -474,8 +510,12 @@ class StateManager:
         include_shared: bool = True,
     ) -> list[dict]:
         return self._memory().recall_memories(
-            query, session_id, limit, min_importance,
-            namespace=namespace, include_shared=include_shared,
+            query,
+            session_id,
+            limit,
+            min_importance,
+            namespace=namespace,
+            include_shared=include_shared,
         )
 
     def list_memories(
@@ -510,10 +550,16 @@ class StateManager:
         conn: sqlite3.Connection | None = None,
     ) -> int:
         return self._meta().save_generation_log(
-            note_id, operation, model,
-            prompt_name=prompt_name, prompt_version=prompt_version,
-            prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
-            latency_ms=latency_ms, cost_usd=cost_usd, conn=conn,
+            note_id,
+            operation,
+            model,
+            prompt_name=prompt_name,
+            prompt_version=prompt_version,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            latency_ms=latency_ms,
+            cost_usd=cost_usd,
+            conn=conn,
         )
 
     def get_feedback_averages(self, note_ids: list[str]) -> dict[str, float]:
@@ -528,7 +574,11 @@ class StateManager:
         content_hash: str | None,
     ) -> int:
         return self._meta().save_digest(
-            period, period_start, period_end, file_path, content_hash,
+            period,
+            period_start,
+            period_end,
+            file_path,
+            content_hash,
         )
 
     def list_digests(self, limit: int = 20) -> list[dict]:
@@ -553,14 +603,17 @@ class StateManager:
         conn: sqlite3.Connection | None = None,
     ) -> int:
         return self._meta().save_prompt(
-            prompt_name, version, content,
-            prompt_type=prompt_type, is_active=is_active,
-            approved_by=approved_by, reverted_from=reverted_from, conn=conn,
+            prompt_name,
+            version,
+            content,
+            prompt_type=prompt_type,
+            is_active=is_active,
+            approved_by=approved_by,
+            reverted_from=reverted_from,
+            conn=conn,
         )
 
-    def get_active_prompt(
-        self, prompt_name: str, prompt_type: str | None = None
-    ) -> dict | None:
+    def get_active_prompt(self, prompt_name: str, prompt_type: str | None = None) -> dict | None:
         return self._meta().get_active_prompt(prompt_name, prompt_type)
 
     def seed_prompt_from_file(
@@ -630,7 +683,11 @@ class StateManager:
         conn: sqlite3.Connection | None = None,
     ) -> int | None:
         return self._meta().add_source(
-            source_id, source_type, channel, enabled, conn,
+            source_id,
+            source_type,
+            channel,
+            enabled,
+            conn,
         )
 
     def get_source(self, source_id: str) -> dict | None:
@@ -660,8 +717,15 @@ class StateManager:
         conn: sqlite3.Connection | None = None,
     ) -> None:
         self._meta().save_proposal(
-            proposal_id, target, target_name, current_version, proposed_version,
-            diff, reason, eval_set_id, conn,
+            proposal_id,
+            target,
+            target_name,
+            current_version,
+            proposed_version,
+            diff,
+            reason,
+            eval_set_id,
+            conn,
         )
 
     def get_proposal(self, proposal_id: str) -> dict | None:
@@ -686,7 +750,10 @@ class StateManager:
         conn: sqlite3.Connection | None = None,
     ) -> bool:
         return self._meta().activate_prompt_version(
-            prompt_name, version, confirmed_by, conn,
+            prompt_name,
+            version,
+            confirmed_by,
+            conn,
         )
 
     def stats(self) -> dict:
@@ -726,8 +793,11 @@ class StateManager:
         include_private: bool = True,
     ) -> list[dict]:
         return self._embeddings().semantic_search(
-            query_embedding, limit, min_similarity,
-            include_archived, include_private,
+            query_embedding,
+            limit,
+            min_similarity,
+            include_archived,
+            include_private,
         )
 
     def save_note_chunks(
@@ -737,9 +807,7 @@ class StateManager:
     ) -> None:
         self._embeddings().save_note_chunks(note_id, chunks)
 
-    def get_note_chunks(
-        self, note_id: str, limit: int = 100
-    ) -> list[dict]:
+    def get_note_chunks(self, note_id: str, limit: int = 100) -> list[dict]:
         return self._embeddings().get_note_chunks(note_id, limit)
 
     def delete_note_chunks(self, note_id: str) -> int:
