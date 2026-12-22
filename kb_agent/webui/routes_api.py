@@ -1,0 +1,316 @@
+"""API маршруты Web UI (Трек D2).
+
+Эндпоинты:
+- GET /api/health — метрики KB
+- GET /api/search — поиск заметок
+- GET /api/notes/{note_id} — данные заметки (JSON)
+- GET /api/pending — список pending_changes
+- POST /api/pending/{id}/approve — подтверждение pending
+- POST /api/pending/{id}/reject — отклонение pending
+- POST /api/notes/{note_id}/feedback — оценка 1-5
+- GET /api/graph — подграф знаний
+- GET /api/stats/llm — статистика LLM
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Query, Request
+
+from kb_agent.core.metrics import get_metrics
+from kb_agent.storage.pending import PendingManager
+from kb_agent.storage.state import StateManager
+from kb_agent.utils.logger import setup_logger
+from kb_agent.webui.security import verify_csrf_token
+
+logger = setup_logger("kb_agent.webui.routes_api")
+
+router = APIRouter()
+
+
+def _fresh_state(db_path: str) -> StateManager:
+    """Новый StateManager на запрос."""
+    return StateManager(Path(db_path))
+
+
+# ------------------------------------------------------------------ health
+
+
+@router.get("/api/health")
+def api_health(db_path: str) -> Any:
+    fresh_state = _fresh_state(db_path)
+    try:
+        return get_metrics(fresh_state)
+    finally:
+        fresh_state.close()
+
+
+# ------------------------------------------------------------------ search
+
+
+@router.get("/api/search")
+def api_search(
+    db_path: str,
+    q: str = Query(default=""),
+    limit: int = Query(default=20, ge=1, le=100),
+) -> Any:
+    fresh_state = _fresh_state(db_path)
+    try:
+        rows = fresh_state.search(q, limit=limit, include_private=False) if q.strip() else []
+    finally:
+        fresh_state.close()
+    return {
+        "query": q,
+        "results": [
+            {
+                "note_id": r.get("note_id"),
+                "title": r.get("title"),
+                "topic": r.get("topic"),
+                "tags": r.get("tags"),
+                "snippet": (r.get("content") or "")[:300],
+            }
+            for r in rows
+        ],
+    }
+
+
+# ------------------------------------------------------------------ note
+
+
+@router.get("/api/notes/{note_id}")
+def api_note(db_path: str, note_id: str) -> Any:
+    fresh_state = _fresh_state(db_path)
+    try:
+        note = fresh_state.get_note(note_id)
+    finally:
+        fresh_state.close()
+    if note is None or note.get("is_private"):
+        raise HTTPException(status_code=404, detail="note not found")
+    return note
+
+
+# ------------------------------------------------------------------ pending
+
+
+@router.get("/api/pending")
+def api_pending(db_path: str) -> Any:
+    """Список активных pending_changes."""
+    fresh_state = _fresh_state(db_path)
+    try:
+        rows = (
+            fresh_state.db.connect()
+            .execute(
+                """
+            SELECT change_id, action, entity_type, entity_id, parameters,
+                   status, created_at, diff, reject_reason
+            FROM pending_changes
+            WHERE status = 'pending'
+            ORDER BY created_at DESC
+            """
+            )
+            .fetchall()
+        )
+    finally:
+        fresh_state.close()
+    return {
+        "pending": [
+            {
+                "change_id": r["change_id"],
+                "action": r["action"],
+                "entity_type": r["entity_type"],
+                "entity_id": r["entity_id"],
+                "parameters": r["parameters"],
+                "status": r["status"],
+                "created_at": r["created_at"],
+                "diff": r["diff"],
+                "reject_reason": r["reject_reason"],
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.post("/api/pending/{change_id}/approve")
+def api_pending_approve(
+    db_path: str,
+    change_id: str,
+    request: Request,
+    csrf_token: str | None = None,
+) -> Any:
+    """Подтверждает pending-запрос через PendingManager.confirm_change."""
+    if not verify_csrf_token(request, csrf_token):
+        raise HTTPException(status_code=403, detail="Invalid CSRF token")
+
+    fresh_state = _fresh_state(db_path)
+    try:
+        pm = PendingManager(fresh_state)
+        # Проверяем, что запрос существует и в статусе pending.
+        row = (
+            fresh_state.db.connect()
+            .execute(
+                "SELECT status FROM pending_changes WHERE change_id = ?",
+                (change_id,),
+            )
+            .fetchone()
+        )
+        if row is None:
+            raise HTTPException(status_code=404, detail="pending change not found")
+        if row["status"] != "pending":
+            raise HTTPException(status_code=400, detail="pending change already processed")
+
+        pm.confirm_change(change_id, revision=0)
+    except HTTPException:
+        raise
+    except Exception as exc:  # pragma: no cover - защита от неожиданных ошибок
+        logger.exception("Ошибка при подтверждении pending %s", change_id)
+        raise HTTPException(status_code=500, detail=str(exc))
+    finally:
+        fresh_state.close()
+    return {"status": "approved", "change_id": change_id}
+
+
+@router.post("/api/pending/{change_id}/reject")
+def api_pending_reject(
+    db_path: str,
+    change_id: str,
+    request: Request,
+    csrf_token: str | None = None,
+) -> Any:
+    """Отклоняет pending-запрос через PendingManager.reject_change."""
+    if not verify_csrf_token(request, csrf_token):
+        raise HTTPException(status_code=403, detail="Invalid CSRF token")
+
+    fresh_state = _fresh_state(db_path)
+    try:
+        pm = PendingManager(fresh_state)
+        row = (
+            fresh_state.db.connect()
+            .execute(
+                "SELECT status FROM pending_changes WHERE change_id = ?",
+                (change_id,),
+            )
+            .fetchone()
+        )
+        if row is None:
+            raise HTTPException(status_code=404, detail="pending change not found")
+        if row["status"] != "pending":
+            raise HTTPException(status_code=400, detail="pending change already processed")
+
+        pm.reject_change(change_id)
+    except HTTPException:
+        raise
+    except Exception as exc:  # pragma: no cover - защита от неожиданных ошибок
+        logger.exception("Ошибка при отклонении pending %s", change_id)
+        raise HTTPException(status_code=500, detail=str(exc))
+    finally:
+        fresh_state.close()
+    return {"status": "rejected", "change_id": change_id}
+
+
+# ------------------------------------------------------------------ feedback
+
+
+@router.post("/api/notes/{note_id}/feedback")
+def api_note_feedback(
+    db_path: str,
+    note_id: str,
+    request: Request,
+    csrf_token: str | None = None,
+    score: int = Query(default=..., ge=1, le=5),
+    comment: str = Query(default=""),
+) -> Any:
+    """Сохраняет оценку 1-5 и комментарий в feedback."""
+    if not verify_csrf_token(request, csrf_token):
+        raise HTTPException(status_code=403, detail="Invalid CSRF token")
+
+    fresh_state = _fresh_state(db_path)
+    try:
+        note = fresh_state.get_note(note_id)
+        if note is None:
+            raise HTTPException(status_code=404, detail="note not found")
+        fresh_state.add_feedback(note_id=note_id, score=score, comment=comment)
+    finally:
+        fresh_state.close()
+    return {"status": "ok", "note_id": note_id, "score": score}
+
+
+# ------------------------------------------------------------------ graph
+
+
+@router.get("/api/graph")
+def api_graph(
+    db_path: str,
+    topic: str | None = Query(default=None),
+    limit: int = Query(default=200, ge=1, le=500),
+) -> Any:
+    """Подграф знаний (nodes/edges) для интерактивной визуализации."""
+    fresh_state = _fresh_state(db_path)
+    try:
+        # Используем существующий build_graph из core.graph.
+        from kb_agent.core.graph import build_graph
+
+        graph = build_graph(fresh_state)
+    finally:
+        fresh_state.close()
+
+    # Фильтруем по теме если specified.
+    nodes = graph.get("nodes", [])
+    edges = graph.get("edges", [])
+
+    if topic:
+        topic_nodes = {n["id"] for n in nodes if n.get("topic") == topic}
+        nodes = [n for n in nodes if n.get("topic") == topic or n["id"] in topic_nodes]
+        edges = [e for e in edges if e["source"] in topic_nodes and e["target"] in topic_nodes]
+
+    return {
+        "nodes": nodes[:limit],
+        "edges": edges[:limit],
+    }
+
+
+# ------------------------------------------------------------------ stats/llm
+
+
+@router.get("/api/stats/llm")
+def api_stats_llm(db_path: str) -> Any:
+    """Агрегаты из generation_log: вызовы, ошибки, латентность, токены по дням и моделям."""
+    fresh_state = _fresh_state(db_path)
+    try:
+        rows = (
+            fresh_state.db.connect()
+            .execute(
+                """
+            SELECT
+                DATE(created_at) as day,
+                model,
+                COUNT(*) as calls,
+                SUM(CASE WHEN latency_ms > 0 THEN 1 ELSE 0 END) as successful,
+                AVG(latency_ms) as avg_latency_ms,
+                SUM(prompt_tokens) as prompt_tokens,
+                SUM(completion_tokens) as completion_tokens
+            FROM generation_log
+            GROUP BY DATE(created_at), model
+            ORDER BY day DESC
+            LIMIT 100
+            """
+            )
+            .fetchall()
+        )
+    finally:
+        fresh_state.close()
+    return {
+        "stats": [
+            {
+                "day": r["day"],
+                "model": r["model"],
+                "calls": r["calls"],
+                "successful": r["successful"],
+                "avg_latency_ms": round(r["avg_latency_ms"] or 0, 2),
+                "prompt_tokens": r["prompt_tokens"],
+                "completion_tokens": r["completion_tokens"],
+            }
+            for r in rows
+        ]
+    }
