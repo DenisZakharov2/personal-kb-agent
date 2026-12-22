@@ -5,6 +5,26 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект следует [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.6.0] - 2026-12-22
+
+### Second Brain 2.0 для человека (Трек D)
+- **D1:** Двусторонняя синхронизация с Obsidian Vault (`kb-agent sync [--watch]`)
+  — сканирование mtime + SHA-256, таблица vault_sync_state, обновление
+  notes/notes_fts/note_links (manual), note_chunks, архивация удалённых файлов,
+  политика конфликтов Human-First (agent-update.md)
+- **D2:** Интерактивный Web UI (пакет kb_agent/webui/)
+  — API: /api/pending, approve/reject, /api/notes/{id}/feedback, /api/graph,
+    /api/stats/llm
+  — HTML: главная, страница заметки с виджетом оценки 1-5, pending
+  — Безопасность: Bearer-токен, CSRF double-submit, CSP/X-Frame-Options/
+    X-Content-Type-Options, loopback-only
+- **D3:** Entity Resolution — таблица entity_aliases, нормализация имён
+  сущностей, команда `kb-agent graph deduplicate`
+- **D4:** Быстрый захват — `kb-agent capture <цель> [--now] [--topic]`
+  для URL (SSRF защита), локальных файлов и текста
+- **D5:** Целевые брифинги (goals из профиля в дайджест) и
+  экспорт карточек повторения (`kb-agent flashcards export --format anki|markdown`)
+
 ## [0.5.5] - 2026-12-22
 
 ### MCP 2.0 / Agent-First (Трек C)
