@@ -62,7 +62,7 @@ class EntityResolver:
             "SELECT canonical_entity_id FROM entity_aliases WHERE alias_norm = ?",
             (alias_norm,),
         ).fetchone()
-        if row:
+        if row and row["canonical_entity_id"] is not None:
             return int(row["canonical_entity_id"])
 
         # 2. Поиск точного совпадения в entities.
@@ -85,7 +85,10 @@ class EntityResolver:
             "INSERT INTO entities (name, type, canonical_name) VALUES (?, ?, ?)",
             (name, entity_type or "unknown", name),
         )
-        eid = int(cursor.lastrowid)
+        last_row = cursor.lastrowid
+        if last_row is None:
+            raise RuntimeError("Не удалось создать сущность")
+        eid = int(last_row)
         conn.execute(
             "INSERT OR IGNORE INTO entity_aliases (alias_norm, canonical_entity_id) VALUES (?, ?)",
             (alias_norm, eid),
@@ -103,7 +106,7 @@ class EntityResolver:
         if eid is None:
             return None
         try:
-            self.state._notes().add_note_entity(note_id, eid)
+            self.state.add_note_entity(note_id, eid)
         except Exception:  # pragma: no cover - защита от дублей
             logger.exception("Не удалось привязать сущность %s к заметке %s", entity_name, note_id)
         return eid

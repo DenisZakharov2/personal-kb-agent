@@ -16,6 +16,7 @@
   kb-agent confirm <change_id>     — подтвердить и применить pending-запрос
   kb-agent sync [--watch --interval 5] — синхронизация с Obsidian Vault (Трек D1)
   kb-agent graph deduplicate — нормализация сущностей графа (Трек D3)
+  kb-agent capture <цель> [--now] — быстрый захват контента (Трек D4)
   kb-agent feedback rate|tell|metrics|list           — обратная связь
   kb-agent self-improve [rollback] — метрики и откат промптов
   kb-agent mcp-serve               — MCP-сервер для внешних агентов
@@ -32,6 +33,7 @@ from kb_agent.cli.commands.ask import (
     search_command,
     update_app,
 )
+from kb_agent.cli.commands.capture import capture_command
 from kb_agent.cli.commands.confirm import confirm_command
 from kb_agent.cli.commands.feedback import app as feedback_app
 from kb_agent.cli.commands.graph_dedup import graph_deduplicate_command
@@ -119,6 +121,13 @@ app.command(
     name="merge",
     help="Объединить две заметки: дубль архивируется, ссылки переносятся на основную",
 )(merge_command)
+
+
+# Быстрый захват контента (Трек D4).
+app.command(
+    name="capture",
+    help="Быстрый захват URL, файла или текста в raw_queue (Трек D4)",
+)(capture_command)
 
 
 # Команда MCP-сервера (Этап 4 + Трек C5: Streamable HTTP).
