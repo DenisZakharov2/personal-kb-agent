@@ -283,3 +283,145 @@ def projects_archive(
         typer.echo(f"Проект архивирован: {slug}")
     finally:
         state.close()
+
+
+@insights_app.command("scan")
+def insights_scan(
+    project: str | None = typer.Option(
+        None, "--project", "-p", help="Ограничить сканирование одним проектом (slug)"
+    ),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Показать сработавшие триггеры без вызова LLM и записи в БД"
+    ),
+    json_output: bool = typer.Option(False, "--json", "-j", help="Вывести результат в JSON"),
+) -> None:
+    """Запустить сканирование проактивных триггеров по проектам."""
+    from kb_agent.core.embeddings import EmbeddingEngine
+    from kb_agent.core.proactive_insights import ProactiveInsightEngine
+    from kb_agent.processing.llm_client import LLMClient
+
+    config = load_config()
+    state = StateManager(config.db_file)
+    try:
+        state.init_db()
+        llm = LLMClient(config)
+        emb = EmbeddingEngine(config=config)
+        engine = ProactiveInsightEngine(config, state, llm, embedding_engine=emb)
+        report = engine.scan(project_slug=project, dry_run=dry_run)
+        payload = {
+            "enabled": report.enabled,
+            "preset": report.preset,
+            "projects_scanned": report.projects_scanned,
+            "candidates_found": report.candidates_found,
+            "llm_calls": report.llm_calls,
+            "created": len(report.created_insights),
+            "created_insights": report.created_insights,
+            "dry_run": dry_run,
+            "dry_run_candidates": report.dry_run_candidates,
+            "skipped_reasons": report.skipped_reasons,
+        }
+        if json_output:
+            _output_json(payload)
+            return
+
+        if not report.enabled:
+            typer.echo(f"Проактивные авто-инсайты отключены (пресет: {report.preset}).")
+            return
+        typer.echo(
+            f"Скан завершён: проектов={report.projects_scanned}, "
+            f"кандидатов={report.candidates_found}, LLM={report.llm_calls}, "
+            f"создано={len(report.created_insights)}"
+        )
+        for cand in report.dry_run_candidates:
+            typer.echo(
+                f"  [DRY-RUN] {cand['project_slug']} | {cand['trigger_type']} "
+                f"({cand['severity']}, score={cand['trigger_score']:.2f}): {cand['reason']}"
+            )
+        for item in report.created_insights:
+            typer.echo(
+                f"  + [{item['severity'].upper()}] {item['insight_id']} "
+                f"({item['project_slug']}): {item['title']}"
+            )
+    finally:
+        state.close()
+
+
+@insights_app.command("list")
+def insights_list(
+    status: str = typer.Option(
+        "unread", "--status", help="Фильтр статуса: unread, shown, useful, snoozed, all"
+    ),
+    project: str | None = typer.Option(None, "--project", "-p", help="Фильтр по slug проекта"),
+    limit: int = typer.Option(20, "--limit", "-l", min=1, max=100, help="Максимум записей"),
+    json_output: bool = typer.Option(False, "--json", "-j", help="Вывести список в JSON"),
+) -> None:
+    """Показать список проактивных инсайтов."""
+    config = load_config()
+    state = StateManager(config.db_file)
+    try:
+        state.init_db()
+        items = state.proactive.list_insights(
+            status=status,
+            project_slug=project,
+            limit=limit,
+            include_private=False,
+        )
+        if json_output:
+            _output_json({"status": status, "count": len(items), "insights": items})
+            return
+        if not items:
+            typer.echo(f"Проактивных инсайтов со статусом '{status}' не найдено.")
+            return
+        for item in items:
+            typer.echo(
+                f"- [{item['severity'].upper()}] {item['insight_id']} "
+                f"({item['project_slug']} / {item['trigger_type']}, "
+                f"score={item['utility_score']:.2f}, status={item['status']})"
+            )
+            typer.echo(f"    {item['title']}")
+            typer.echo(f"    {item['statement']}")
+    finally:
+        state.close()
+
+
+@insights_app.command("ack")
+def insights_ack(
+    insight_id: str = typer.Argument(..., help="Идентификатор инсайта"),
+    status: str = typer.Option(
+        ...,
+        "--status",
+        help="Реакция: useful, already_known, irrelevant, snoozed",
+    ),
+    snooze_days: int = typer.Option(7, "--snooze-days", min=1, max=60, help="Дней отсрочки"),
+    note: str | None = typer.Option(None, "--note", help="Комментарий пользователя"),
+    json_output: bool = typer.Option(False, "--json", "-j", help="Вывести результат в JSON"),
+) -> None:
+    """Зафиксировать реакцию пользователя на проактивный инсайт."""
+    config = load_config()
+    state = StateManager(config.db_file)
+    try:
+        state.init_db()
+        try:
+            res = state.proactive.ack_insight(
+                insight_id=insight_id,
+                status=status,
+                snooze_days=snooze_days,
+                user_note=note,
+            )
+        except (KeyError, ValueError) as exc:
+            typer.echo(f"Ошибка: {exc}", err=True)
+            raise typer.Exit(code=1) from exc
+
+        if json_output:
+            _output_json(res)
+            return
+        ts = res["trigger_state"]
+        typer.echo(
+            f"Реакция '{status}' сохранена для {insight_id}. "
+            f"effective_min_score={ts['effective_min_score']:.2f}, "
+            f"consecutive_dismissals={ts['consecutive_dismissals']}"
+        )
+        if res["needs_context_review"]:
+            typer.echo("Совет: уточните контекст проекта (kb-agent projects add ...).")
+    finally:
+        state.close()

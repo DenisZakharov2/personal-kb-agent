@@ -218,6 +218,29 @@ class Pipeline:
         except Exception as exc:  # noqa: BLE001
             logger.warning("Авто-суммаризация сессий пропущена: %s", exc)
 
+        # Проактивные авто-инсайты (v0.7.0): ошибки не переводят process run в exit code 1.
+        proactive_created = 0
+        try:
+            if getattr(self.config, "proactive_insights_enabled", True):
+                from kb_agent.core.proactive_insights import ProactiveInsightEngine
+
+                p_settings = self.state.proactive.get_settings()
+                if p_settings["enabled"] and p_settings["preset"] != "off":
+                    p_engine = ProactiveInsightEngine(
+                        self.config,
+                        self.state,
+                        self.llm,
+                        embedding_engine=embedding_engine,
+                    )
+                    p_report = p_engine.scan()
+                    proactive_created = len(p_report.created_insights)
+                    if proactive_created:
+                        logger.info(
+                            "Сформировано проактивных авто-инсайтов: %s", proactive_created
+                        )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Сканирование проактивных авто-инсайтов пропущено: %s", exc)
+
         # Scheduled-дайджест (KB_DIGEST_ENABLED): в конце запуска, если за
         # сегодня дайджеста ещё нет. Ошибки дайджеста не роняют конвейер.
         scheduled_digest_path = self._maybe_build_scheduled_digest()
@@ -291,6 +314,7 @@ class Pipeline:
             "catalog": str(catalog_path),
             "vault_digest": str(digest_path),
             "scheduled_digest": scheduled_digest_path or "",
+            "proactive_insights_created": proactive_created,
             "ok": ok,
         }
         logger.info("=== Конвейер завершён (ok=%s, sources=%s) ===", ok, summary)

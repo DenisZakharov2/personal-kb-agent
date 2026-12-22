@@ -193,6 +193,9 @@ def build_digest(
         digest_text = _grouped_notes_markdown(notes, heading=f"# Дайджест ({period}, {today})")
     else:
         digest_text = response.text or ""
+    proactive_block = _build_proactive_insights_section(state, llm, config)
+    if proactive_block:
+        digest_text = f"{proactive_block}\n{digest_text}"
     content_hash = hashlib.sha256(digest_text.encode("utf-8")).hexdigest()
 
     if output == "stdout":
@@ -312,3 +315,46 @@ def _load_profile_goals(config: AppConfig) -> list[str]:
     except Exception:  # pragma: no cover - защита от битого профиля
         logger.exception("Не удалось загрузить цели из профиля")
         return []
+
+
+def _build_proactive_insights_section(
+    state: StateManager,
+    llm: LLMClient,
+    config: AppConfig,
+) -> str:
+    """Формирует секцию «Проактивные инсайты по проектам» для дайджеста."""
+    if not getattr(config, "proactive_insights_enabled", True):
+        return ""
+    try:
+        settings = state.proactive.get_settings()
+    except Exception:  # noqa: BLE001
+        return ""
+    if not settings["enabled"] or settings["preset"] == "off":
+        return ""
+    if "digest" not in settings["delivery_channels"]:
+        return ""
+
+    insights = state.proactive.list_unread_insights(
+        limit=5,
+        include_private=False,
+        excluded_source_fn=llm.is_source_excluded,
+    )
+    if not insights:
+        return ""
+
+    lines = ["## Проактивные инсайты по вашим проектам", ""]
+    for item in insights:
+        sev = str(item["severity"]).upper()
+        lines.append(
+            f"- **[{sev}] {item['project_title']} — {item['title']}** "
+            f"(`{item['trigger_type']}`, score={item['utility_score']:.2f})"
+        )
+        lines.append(f"  - Сигнал: {item['statement']}")
+        lines.append(f"  - Влияние на проект: {item['project_impact']}")
+        if item.get("recommended_action"):
+            lines.append(f"  - Рекомендуемый шаг: {item['recommended_action']}")
+        refs = ", ".join(f"[[{n['note_id']}]]" for n in item.get("evidence_notes") or [])
+        if refs:
+            lines.append(f"  - Источники: {refs}")
+    lines.append("")
+    return "\n".join(lines)

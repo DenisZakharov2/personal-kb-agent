@@ -96,6 +96,10 @@ def process_run(
                 typer.echo(f"Дайджест: {result['vault_digest']}")
             if result.get("scheduled_digest"):
                 typer.echo(f"Дайджест по расписанию: {result['scheduled_digest']}")
+            if result.get("proactive_insights_created"):
+                typer.echo(
+                    f"Новых проактивных инсайтов: {result['proactive_insights_created']}"
+                )
 
             # P2-14: сводка по состоянию источников (health).
             health = result.get("health", {})

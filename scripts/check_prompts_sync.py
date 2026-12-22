@@ -32,6 +32,8 @@ EXPECTED_PROMPTS = {
     "answer_prompt_en.md",
     "digest_prompt.md",
     "digest_prompt_en.md",
+    "proactive_insight_prompt.md",
+    "proactive_insight_prompt_en.md",
     "summarize_prompt.md",
     "summarize_prompt_en.md",
 }
