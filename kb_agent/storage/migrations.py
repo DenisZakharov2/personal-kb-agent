@@ -171,6 +171,106 @@ def _migrate_v36_vault_sync_state(conn: sqlite3.Connection) -> None:
     logger.info("Миграция v36: таблица vault_sync_state")
 
 
+def _migrate_v38_pending_and_links(conn: sqlite3.Connection) -> None:
+    """Расширяет CHECK в pending_changes (append_note) и note_links (manual/supports/related)."""
+    pc_sql_row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'pending_changes'"
+    ).fetchone()
+    pc_sql = str(pc_sql_row["sql"] or "") if pc_sql_row else ""
+    if "append_note" not in pc_sql:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute("DROP TABLE IF EXISTS pending_changes_v38_old")
+            conn.execute("ALTER TABLE pending_changes RENAME TO pending_changes_v38_old")
+            conn.execute(
+                """
+                CREATE TABLE pending_changes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    change_id TEXT UNIQUE NOT NULL,
+                    action TEXT NOT NULL CHECK (action IN (
+                        'add_source','remove_source','enable_source',
+                        'update_profile','revert_prompt','reject_proposal',
+                        'merge_notes','append_note'
+                    )),
+                    entity_type TEXT NOT NULL,
+                    entity_id TEXT NOT NULL,
+                    parameters TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN (
+                        'pending','confirmed','applied','rejected','failed','expired'
+                    )),
+                    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    confirmed_at TEXT,
+                    applied_at TEXT,
+                    confirmed_by TEXT,
+                    result TEXT,
+                    revision INTEGER DEFAULT 0,
+                    expires_at TEXT,
+                    reject_reason TEXT,
+                    content_hash TEXT,
+                    diff TEXT,
+                    created_by TEXT
+                )
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO pending_changes (
+                    id, change_id, action, entity_type, entity_id, parameters, status,
+                    created_at, confirmed_at, applied_at, confirmed_by, result,
+                    revision, expires_at, reject_reason, content_hash, diff, created_by
+                )
+                SELECT
+                    id, change_id, action, entity_type, entity_id, parameters, status,
+                    created_at, confirmed_at, applied_at, confirmed_by, result,
+                    revision, expires_at, reject_reason, content_hash, diff, created_by
+                FROM pending_changes_v38_old
+                """
+            )
+            conn.execute("DROP TABLE pending_changes_v38_old")
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+
+    nl_sql_row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'note_links'"
+    ).fetchone()
+    nl_sql = str(nl_sql_row["sql"] or "") if nl_sql_row else ""
+    if "'manual'" not in nl_sql or "'supports'" not in nl_sql:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute("DROP TABLE IF EXISTS note_links_v38_old")
+            conn.execute("ALTER TABLE note_links RENAME TO note_links_v38_old")
+            conn.execute(
+                """
+                CREATE TABLE note_links (
+                    source_note_id TEXT NOT NULL,
+                    target_note_id TEXT NOT NULL,
+                    link_type TEXT NOT NULL CHECK (link_type IN (
+                        'references','contradicts','updates','extends',
+                        'manual','supports','related'
+                    )),
+                    PRIMARY KEY (source_note_id, target_note_id, link_type)
+                )
+                """
+            )
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO note_links (
+                    source_note_id, target_note_id, link_type
+                )
+                SELECT source_note_id, target_note_id, link_type
+                FROM note_links_v38_old
+                """
+            )
+            conn.execute("DROP TABLE note_links_v38_old")
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+    logger.info("Миграция v38: append_note в pending_changes и новые типы note_links")
+
+
 def _migrate_v37_entity_aliases(conn: sqlite3.Connection) -> None:
     """Таблица entity_aliases для нормализации сущностей графа (Трек D3).
 
@@ -663,6 +763,10 @@ _SCHEMA: list[tuple[int, str | object]] = [
     (
         37,
         _migrate_v37_entity_aliases,
+    ),
+    (
+        38,
+        _migrate_v38_pending_and_links,
     ),
 ]
 

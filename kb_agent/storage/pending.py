@@ -30,6 +30,7 @@ ALLOWED_ACTIONS = (
     "revert_prompt",
     "reject_proposal",
     "merge_notes",
+    "append_note",
 )
 
 ALLOWED_STATUSES = ("pending", "confirmed", "applied", "rejected", "failed", "expired")
@@ -402,6 +403,14 @@ class PendingManager:
                     return self._apply_failed(
                         change, c, own, f"Предложение {proposal_id} не найдено"
                     )
+            elif action == "append_note":
+                self._apply_append_note(
+                    note_id=parameters["note_id"],
+                    section_title=parameters["section_title"],
+                    content=parameters["content"],
+                    conn=c,
+                )
+
             else:
                 logger.error("Неизвестное действие: %s", action)
                 return False, "Неизвестное действие"
@@ -435,6 +444,49 @@ class PendingManager:
         self.state.merge_notes(keep_note_id, drop_note_id, conn=conn)
         vault = VaultManager(config, self.state)
         vault.merge_notes_files(keep_note_id, drop_note_id)
+
+    def _apply_append_note(
+        self,
+        note_id: str,
+        section_title: str,
+        content: str,
+        conn: sqlite3.Connection,
+    ) -> None:
+        """Добавляет секцию к существующей заметке в БД и в файле vault."""
+        note = self.state.get_note(note_id)
+        if note is None:
+            raise ValueError(f"Заметка {note_id} не найдена")
+        if note.get("is_private"):
+            raise ValueError(f"Запрещено изменять приватную заметку {note_id}")
+
+        section_block = f"\n\n## {section_title}\n\n{content.strip()}"
+        updated_content = (note.get("content") or "").rstrip() + section_block
+
+        self.state.index_note(
+            note_id=note_id,
+            title=str(note.get("title") or ""),
+            tags=str(note.get("tags") or ""),
+            topic=str(note.get("topic") or "Общее"),
+            content=updated_content,
+            source_id=note.get("source_id"),
+            external_id=note.get("external_id"),
+            canonical_url=note.get("canonical_url"),
+            file_path=note.get("file_path"),
+            is_private=int(note.get("is_private") or 0),
+            is_archived=int(note.get("is_archived") or 0),
+            conn=conn,
+        )
+
+        rel_path = note.get("file_path")
+        if rel_path:
+            config = self.config or load_config()
+            from pathlib import Path
+
+            vault_root = Path(config.vault_dir).resolve()
+            candidate = (vault_root / str(rel_path)).resolve()
+            if candidate.is_relative_to(vault_root) and candidate.exists():
+                existing_md = candidate.read_text(encoding="utf-8").rstrip()
+                atomic_write_text(candidate, existing_md + section_block + "\n", backup=True)
 
     def _apply_failed(
         self,
