@@ -96,9 +96,7 @@ def test_vault_sync_stores_manual_wikilinks_and_privacy(
     assert src_note is not None
     assert int(src_note["is_private"]) == 1
     links = state.get_note_links("source_1")
-    assert any(
-        lk["target_note_id"] == "target_1" and lk["link_type"] == "manual" for lk in links
-    )
+    assert any(lk["target_note_id"] == "target_1" and lk["link_type"] == "manual" for lk in links)
 
 
 def test_flashcards_exclude_private_notes(state: StateManager) -> None:

@@ -60,11 +60,7 @@ def verify_csrf_token(request: Request, csrf_token: str | None) -> bool:
     if not cookie_token:
         return False
 
-    provided = (
-        request.headers.get("x-csrf-token")
-        or csrf_token
-        or ""
-    ).strip()
+    provided = (request.headers.get("x-csrf-token") or csrf_token or "").strip()
     if not provided:
         return False
 

@@ -157,9 +157,7 @@ async def read_resource(uri: Any) -> str:
         return json.dumps(data, ensure_ascii=False, indent=2)
 
     if path == "/moc":
-        result = build_moc(
-            state, llm, config, topic=None, all_topics=True, include_private=False
-        )
+        result = build_moc(state, llm, config, topic=None, all_topics=True, include_private=False)
         if isinstance(result, list):
             return "\n".join(str(p) for p in result)
         return str(result or "")
