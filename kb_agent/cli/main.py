@@ -14,6 +14,7 @@
   kb-agent sources list|add|remove|enable|disable     — управление источниками
   kb-agent pending                 — список pending-запросов write-операций
   kb-agent confirm <change_id>     — подтвердить и применить pending-запрос
+  kb-agent sync [--watch --interval 5] — синхронизация с Obsidian Vault (Трек D1)
   kb-agent feedback rate|tell|metrics|list           — обратная связь
   kb-agent self-improve [rollback] — метрики и откат промптов
   kb-agent mcp-serve               — MCP-сервер для внешних агентов
@@ -47,6 +48,7 @@ from kb_agent.cli.commands.process import (
 )
 from kb_agent.cli.commands.self_improve import app as self_improve_app
 from kb_agent.cli.commands.sources import app as sources_app
+from kb_agent.cli.commands.sync import sync_command
 from kb_agent.config import load_config
 
 app = typer.Typer(
@@ -86,6 +88,10 @@ app.command(name="confirm", help="Подтвердить и применить p
     confirm_command
 )
 app.command(name="pending", help="Показать список pending-запросов write-операций")(pending_command)
+app.command(
+    name="sync",
+    help="Двусторонняя синхронизация с Obsidian Vault (Трек D1)",
+)(sync_command)
 
 # Подключаем отдельные команды Этапа 3
 app.command(name="ask", help="Задать вопрос базе знаний и получить ответ со ссылками на заметки")(
