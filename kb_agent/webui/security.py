@@ -29,7 +29,23 @@ def get_auth_token() -> str:
 
 def is_loopback_host(host: str) -> bool:
     """Проверяет, является ли хост loopback."""
-    return host in ("127.0.0.1", "localhost", "[::1]", "0.0.0.0")
+    return host in ("127.0.0.1", "localhost", "::1", "[::1]")
+
+
+def _default_allowed_hosts() -> list[str]:
+    """Динамические разрешённые хосты: loopback плюс KB_WEBUI_ALLOWED_HOSTS из окружения.
+
+    ``testserver`` входит в дефолт, потому что FastAPI TestClient использует его
+    как хост по умолчанию.
+    """
+    hosts = ["127.0.0.1", "localhost", "::1", "[::1]", "testserver"]
+    extra = os.environ.get("KB_WEBUI_ALLOWED_HOSTS", "").strip()
+    if extra:
+        for h in extra.split(","):
+            h = h.strip()
+            if h and h not in hosts:
+                hosts.append(h)
+    return hosts
 
 
 def check_bearer_token(request: Request) -> JSONResponse | None:
@@ -68,11 +84,16 @@ def verify_csrf_token(request: Request, csrf_token: str | None) -> bool:
     return hmac.compare_digest(cookie_token, provided)
 
 
-def security_headers(response: Any) -> Any:
-    """Добавляет заголовки безопасности к ответу."""
+def security_headers(request: Request, response: Any) -> Any:
+    """Добавляет заголовки безопасности к ответу.
+
+    Поддерживает per-request CSP nonce (request.state.csp_nonce) для inline-скриптов.
+    """
+    nonce = getattr(request.state, "csp_nonce", None)
+    script_src = f"script-src 'self' 'nonce-{nonce}'" if nonce else "script-src 'self'"
     response.headers.setdefault(
         "Content-Security-Policy",
-        "default-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+        f"default-src 'self'; style-src 'unsafe-inline'; {script_src}; frame-ancestors 'none'",
     )
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
@@ -84,7 +105,7 @@ def add_trusted_host_middleware(app: Any) -> None:
     """Добавляет TrustedHostMiddleware для защиты от DNS Rebinding."""
     app.add_middleware(
         TrustedHostMiddleware,
-        allowed_hosts=["127.0.0.1", "localhost", "[::1]", "testserver"],
+        allowed_hosts=_default_allowed_hosts(),
     )
 
 
@@ -99,6 +120,6 @@ def add_security_middleware(app: Any, auth_token: str) -> Any:
             return error_response
 
         response = await call_next(request)
-        return security_headers(response)
+        return security_headers(request, response)
 
     return app

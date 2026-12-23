@@ -6,12 +6,20 @@ list_sessions, recall_memories, list_memories, forget_memory, cleanup_expired_me
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from kb_agent.storage.db import Database
+
+_LIKE_RE = re.compile(r"([%_])")
+
+
+def _escape_like(value: str) -> str:
+    """Экранирует % и _ в LIKE-шаблоне."""
+    return _LIKE_RE.sub(r"\\\1", value)
 
 
 class MemoryRepository:
@@ -34,10 +42,13 @@ class MemoryRepository:
         agent_id: str | None = None,
         source_note_ids: list[str] | None = None,
     ) -> str:
-        """Сохраняет факт в agent_memories (+ memories_fts). Возвращает memory_id."""
+        """Сохраняет факт в agent_memories (+ memories_fts). Возвращает memory_id.
+
+        Парные записи (agent_memories + memories_fts) выполняются в одной
+        транзакции для атомарности.
+        """
         import json as _json
 
-        conn = self.db.connect()
         memory_id = uuid.uuid4().hex
         expires_at = None
         if ttl_days and ttl_days > 0:
@@ -48,34 +59,34 @@ class MemoryRepository:
         source_note_ids_json = (
             _json.dumps(source_note_ids, ensure_ascii=False) if source_note_ids else None
         )
-        conn.execute(
-            """
-            INSERT INTO agent_memories
-                (memory_id, content, tags, importance, session_id, source, ttl_days, expires_at,
-                 embedding_blob, embedding_model, namespace, agent_id, source_note_ids)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                memory_id,
-                content,
-                tags,
-                importance,
-                session_id,
-                source,
-                ttl_days,
-                expires_at,
-                embedding_blob,
-                embedding_model,
-                namespace,
-                agent_id,
-                source_note_ids_json,
-            ),
-        )
-        conn.execute(
-            "INSERT INTO memories_fts (memory_id, content, tags) VALUES (?, ?, ?)",
-            (memory_id, content, tags),
-        )
-        conn.commit()
+        with self.db.transaction() as tx:
+            tx.execute(
+                """
+                INSERT INTO agent_memories
+                    (memory_id, content, tags, importance, session_id, source, ttl_days, expires_at,
+                     embedding_blob, embedding_model, namespace, agent_id, source_note_ids)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    memory_id,
+                    content,
+                    tags,
+                    importance,
+                    session_id,
+                    source,
+                    ttl_days,
+                    expires_at,
+                    embedding_blob,
+                    embedding_model,
+                    namespace,
+                    agent_id,
+                    source_note_ids_json,
+                ),
+            )
+            tx.execute(
+                "INSERT INTO memories_fts (memory_id, content, tags) VALUES (?, ?, ?)",
+                (memory_id, content, tags),
+            )
         if session_id:
             self.touch_session(session_id)
         return memory_id
@@ -161,7 +172,8 @@ class MemoryRepository:
         ns_placeholders = ",".join("?" for _ in namespaces)
 
         if words:
-            match_query = " ".join(f'"{w}"' for w in words)
+            # Экранируем двойные кавычки для FTS MATCH (иначе слово со " ломает запрос).
+            match_query = " ".join(f'"{w.replace(chr(34), chr(34) + chr(34))}"' for w in words)
             sql = f"""
                 SELECT m.* FROM memories_fts f
                 JOIN agent_memories m ON m.memory_id = f.memory_id
@@ -190,8 +202,9 @@ class MemoryRepository:
             if words:
                 like_parts = []
                 for w in words:
+                    esc = _escape_like(w)
                     like_parts.append("(content LIKE ? OR tags LIKE ?)")
-                    params2.extend([f"%{w}%", f"%{w}%"])
+                    params2.extend([f"%{esc}%", f"%{esc}%"])
                 conditions.append("(" + " OR ".join(like_parts) + ")")
             if session_id:
                 conditions.append("session_id = ?")
@@ -245,21 +258,19 @@ class MemoryRepository:
     # -------------------------------------------------------- forget
     def forget_memory(self, memory_id: str) -> bool:
         """Удаляет воспоминание по memory_id. Возвращает True если было удалено."""
-        conn = self.db.connect()
-        cur = conn.execute("DELETE FROM agent_memories WHERE memory_id = ?", (memory_id,))
-        conn.execute("DELETE FROM memories_fts WHERE memory_id = ?", (memory_id,))
-        conn.commit()
+        with self.db.transaction() as tx:
+            cur = tx.execute("DELETE FROM agent_memories WHERE memory_id = ?", (memory_id,))
+            tx.execute("DELETE FROM memories_fts WHERE memory_id = ?", (memory_id,))
         return cur.rowcount > 0
 
     # ------------------------------------------------- cleanup expired
     def cleanup_expired_memories(self) -> int:
         """Удаляет истёкшие воспоминания. Возвращает число удалённых."""
-        conn = self.db.connect()
-        cur = conn.execute(
-            "DELETE FROM agent_memories WHERE expires_at IS NOT NULL AND expires_at <= datetime('now')"
-        )
-        conn.execute(
-            "DELETE FROM memories_fts WHERE memory_id NOT IN (SELECT memory_id FROM agent_memories)"
-        )
-        conn.commit()
+        with self.db.transaction() as tx:
+            cur = tx.execute(
+                "DELETE FROM agent_memories WHERE expires_at IS NOT NULL AND expires_at <= datetime('now')"
+            )
+            tx.execute(
+                "DELETE FROM memories_fts WHERE memory_id NOT IN (SELECT memory_id FROM agent_memories)"
+            )
         return cur.rowcount

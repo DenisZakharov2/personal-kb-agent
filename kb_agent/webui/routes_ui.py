@@ -3,6 +3,7 @@
 - GET / — главная со списком заметок и поиском
 - GET /notes/{note_id} — страница заметки с Markdown, связями, виджетом оценки
 - GET /pending — страница ожидающих подтверждений
+- GET /insights — страница проактивных авто-инсайтов
 """
 
 from __future__ import annotations
@@ -120,9 +121,12 @@ def note_page(request: Request, note_id: str) -> Any:
 
     title = note.get("title") or "Без названия"
     content = note.get("content") or note.get("raw_content") or ""
-    # Простой рендер Markdown-заголовков и ссылок.
-    rendered = content.replace("\n", "<br>")
-    rendered = rendered.replace("# ", "<h2>", 1) if rendered.startswith("# ") else rendered
+    # Простой рендер Markdown-заголовков и ссылок: сначала экранируем HTML,
+    # затем безопасно заменяем переводы строк и начальный заголовок на теги.
+    escaped = html.escape(content)
+    rendered = escaped.replace("\n", "<br>")
+    if rendered.startswith("# "):
+        rendered = "<h2>" + rendered[2:]
 
     links = note.get("links", [])
     links_html = ""
@@ -171,7 +175,7 @@ def pending_page(request: Request) -> Any:
             .execute(
                 """
             SELECT change_id, action, entity_type, entity_id, parameters,
-                   status, created_at, diff, reject_reason
+                   status, created_at, diff, reject_reason, revision
             FROM pending_changes
             WHERE status = 'pending'
             ORDER BY created_at DESC
@@ -194,11 +198,13 @@ def pending_page(request: Request) -> Any:
         f"<form method='post' action='/api/pending/{html.escape(str(r['change_id']))}/approve' "
         f"style='display:inline'>"
         f"<input type='hidden' name='csrf_token' value='{csrf_esc}'>"
+        f"<input type='hidden' name='revision' value='{html.escape(str(r['revision'] or 0))}'>"
         f"<button class='approve' type='submit'>Approve</button>"
         f"</form>"
         f"<form method='post' action='/api/pending/{html.escape(str(r['change_id']))}/reject' "
         f"style='display:inline'>"
         f"<input type='hidden' name='csrf_token' value='{csrf_esc}'>"
+        f"<input type='hidden' name='revision' value='{html.escape(str(r['revision'] or 0))}'>"
         f"<button class='reject' type='submit'>Reject</button>"
         f"</form>"
         f"</div>"
@@ -220,6 +226,10 @@ def pending_page(request: Request) -> Any:
 @router.get("/insights", response_class=HTMLResponse)
 def insights_page(request: Request) -> Any:
     """Страница проактивных авто-инсайтов и настроек (v0.7.0)."""
+    import secrets
+
+    nonce = secrets.token_urlsafe(16)
+    request.state.csp_nonce = nonce
     csrf_token = generate_csrf_token()
     state_obj = _fresh_state(request)
     try:
@@ -249,11 +259,10 @@ def insights_page(request: Request) -> Any:
             f"<p><strong>Влияние:</strong> {imp}</p>"
             f"<p><strong>Шаг:</strong> {act}</p>"
             "<div class='feedback-widget'>"
-            f"<button onclick=\"ackInsight('{iid}','useful')\">Полезно</button>"
-            f"<button onclick=\"ackInsight('{iid}','already_known')\">Уже знаю</button>"
-            f"<button class=\"reject\" onclick=\"ackInsight('{iid}','irrelevant')\">"
-            "Неактуально</button>"
-            f"<button onclick=\"ackInsight('{iid}','snoozed')\">Отложить на 7 дней</button>"
+            f"<button data-insight-id='{iid}' data-status='useful'>Полезно</button>"
+            f"<button data-insight-id='{iid}' data-status='already_known'>Уже знаю</button>"
+            f"<button class='reject' data-insight-id='{iid}' data-status='irrelevant'>Неактуально</button>"
+            f"<button data-insight-id='{iid}' data-status='snoozed'>Отложить на 7 дней</button>"
             "</div></div>"
         )
 
@@ -263,16 +272,21 @@ def insights_page(request: Request) -> Any:
 <p><a href="/">← К заметкам</a> · Текущий пресет: <strong>{preset}</strong></p>
 <h2>Проактивные инсайты по проектам</h2>
 {cards_html}
-<script>
-async function ackInsight(id, status) {{
-  const token = document.querySelector('meta[name="csrf-token"]').content;
-  const r = await fetch('/api/insights/' + encodeURIComponent(id) + '/ack', {{
-    method: 'POST',
-    headers: {{'Content-Type': 'application/json', 'X-CSRF-Token': token}},
-    body: JSON.stringify({{status: status, snooze_days: 7}})
+<script nonce="{nonce}">
+document.addEventListener('DOMContentLoaded', function () {{
+  document.querySelectorAll('button[data-insight-id]').forEach(function (button) {{
+    button.addEventListener('click', function () {{
+      const id = this.getAttribute('data-insight-id');
+      const status = this.getAttribute('data-status');
+      const token = document.querySelector('meta[name="csrf-token"]').content;
+      fetch('/api/insights/' + encodeURIComponent(id) + '/ack', {{
+        method: 'POST',
+        headers: {{'Content-Type': 'application/json', 'X-CSRF-Token': token}},
+        body: JSON.stringify({{status: status, snooze_days: 7}})
+      }}).then(function (r) {{ if (r.ok) location.reload(); }});
+    }});
   }});
-  if (r.ok) location.reload();
-}}
+}});
 </script>
 """
     resp = HTMLResponse(_render_page("Проактивные инсайты", body, csrf_token=csrf_token))

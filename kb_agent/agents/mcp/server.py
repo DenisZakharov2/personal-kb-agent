@@ -176,15 +176,18 @@ async def _run_http(host: str, port: int) -> None:
     config = uvicorn.Config(starlette_app, host=host, port=port, log_level="info")
     server = uvicorn.Server(config)
 
-    async with transport.connect() as (read_stream, write_stream), anyio.create_task_group() as tg:
-        tg.start_soon(
-            app.run,
-            read_stream,
-            write_stream,
-            _build_init_options(),
-        )
-        await server.serve()
-        tg.cancel_scope.cancel()
+    try:
+        async with transport.connect() as (read_stream, write_stream), anyio.create_task_group() as tg:
+            tg.start_soon(
+                app.run,
+                read_stream,
+                write_stream,
+                _build_init_options(),
+            )
+            await server.serve()
+            tg.cancel_scope.cancel()
+    finally:
+        reset_runtime()
 
 
 async def main(transport: str = "stdio", host: str = "127.0.0.1", port: int = 8765) -> None:

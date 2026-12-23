@@ -17,10 +17,9 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from kb_agent.agents.mcp.helpers import _ok_text, _wrap_untrusted_note
+from kb_agent.agents.mcp.helpers import _wrap_untrusted_note
 from kb_agent.agents.mcp.registry import ToolTier, register_tool
 from kb_agent.agents.mcp.runtime import _runtime
-from kb_agent.core.embeddings import EmbeddingEngine
 from kb_agent.utils.logger import setup_logger
 
 logger = setup_logger("kb_agent.mcp.tools_context_pack")
@@ -93,7 +92,7 @@ def _slugify(text: str) -> str:
 )
 def kb_context_pack_handler(_ctx: Any, args: ContextPackInput) -> Any:
     _config, state, _llm = _runtime.get()
-    engine = EmbeddingEngine(config=_config)
+    engine = _runtime.get_embedding_engine(_config)
 
     task = args.task.strip()
     max_tokens = args.max_tokens
@@ -110,29 +109,61 @@ def kb_context_pack_handler(_ctx: Any, args: ContextPackInput) -> Any:
     tokens_used = 0
     truncated = False
 
-    # ------------------------------------------------------------------ 1. Поиск чанков заметок
-
-    # Гибридный поиск (FTS5 + семантический + RRF) — через существующий поиск.
-    # Используем semantic_search_chunks для получения чанков с эмбеддингами.
-
+    # ------------------------------------------------------------------ 1. Поиск чанков заметок (гибридный RRF: FTS5 + семантический)
     # Семантический поиск по чанкам.
+    semantic_hits: list[dict] = []
     try:
-        chunk_hits = engine.semantic_search_chunks(
+        semantic_hits = engine.semantic_search_chunks(
             state, task, limit=20, min_similarity=0.3, include_private=False
         )
     except Exception:
         logger.exception("Ошибка семантического поиска чанков")
-        chunk_hits = []
 
-    # Фильтр по теме.
+    # FTS5 поиск по заметкам.
+    fts_hits: list[dict] = []
+    try:
+        fts_rows = state.search(task, limit=20, include_private=False)
+        for row in fts_rows:
+            fts_hits.append(
+                {
+                    "note_id": str(row.get("note_id") or ""),
+                    "title": row.get("title", ""),
+                    "topic": row.get("topic", ""),
+                    "text": row.get("content", "") or "",
+                    "content": row.get("content", "") or "",
+                    "source_url": row.get("canonical_url") or "",
+                    "similarity": 0.0,
+                    "score": 0.0,
+                }
+            )
+    except Exception:
+        logger.exception("Ошибка FTS5 поиска")
+
+    # RRF (Reciprocal Rank Fusion, k=60) объединение семантических и FTS5 результатов.
+    k = 60
+    rrf_scores: dict[str, float] = {}
+    hit_by_id: dict[str, dict] = {}
+    for rank, hit in enumerate(semantic_hits):
+        nid = str(hit.get("note_id") or "")
+        rrf_scores[nid] = rrf_scores.get(nid, 0.0) + 1.0 / (k + rank + 1)
+        hit_by_id[nid] = hit
+    for rank, hit in enumerate(fts_hits):
+        nid = str(hit.get("note_id") or "")
+        rrf_scores[nid] = rrf_scores.get(nid, 0.0) + 1.0 / (k + rank + 1)
+        if nid not in hit_by_id:
+            hit_by_id[nid] = hit
+
+    # Сортировка по убыванию RRF-скора.
+    ranked_nids = sorted(rrf_scores, key=lambda n: rrf_scores[n], reverse=True)
+
+    # Фильтр по теме, дедупликация и отбор топ чанков.
     if topic:
-        chunk_hits = [h for h in chunk_hits if h.get("topic") == topic]
+        ranked_nids = [nid for nid in ranked_nids if str(hit_by_id[nid].get("topic") or "") == topic]
 
-    # Дедупликация: не более 2 чанков из одной заметки, Jaccard > 0.75 отбрасываются.
     seen_notes: dict[str, int] = {}
     selected_chunks: list[dict] = []
-    for hit in chunk_hits:
-        nid = str(hit.get("note_id") or "")
+    for nid in ranked_nids:
+        hit = hit_by_id[nid]
         if seen_notes.get(nid, 0) >= 2:
             continue
         text = hit.get("text") or hit.get("content") or ""
@@ -143,7 +174,7 @@ def kb_context_pack_handler(_ctx: Any, args: ContextPackInput) -> Any:
         if len(selected_chunks) >= 12:
             break
 
-    # Формируем блок заметок.
+    # Формируем блок заметок с реальными сущностями из графа.
     notes_section: list[dict[str, Any]] = []
     for hit in selected_chunks:
         if tokens_used >= budget_notes:
@@ -154,14 +185,23 @@ def kb_context_pack_handler(_ctx: Any, args: ContextPackInput) -> Any:
         text = hit.get("text") or hit.get("content") or ""
         wrapped = _wrap_untrusted_note(text, note_id, title)
         tokens_used += _estimate_tokens(wrapped)
+        # Реальные сущности из графа заметки.
+        try:
+            entities = [
+                e["name"]
+                for e in state.get_note_facts(note_id).get("entities", [])
+            ]
+        except Exception:  # noqa: BLE001 - intentionally silent fallback to empty entities
+            entities = []
         notes_section.append(
             {
                 "note_id": note_id,
                 "title": title,
                 "topic": hit.get("topic") or "",
-                "score": float(hit.get("score") or hit.get("similarity") or 0.0),
+                "score": round(rrf_scores.get(note_id, 0.0), 6),
                 "source_url": hit.get("source_url") or hit.get("canonical_url") or "",
                 "excerpt": wrapped,
+                "entities": entities,
             }
         )
 
@@ -261,11 +301,7 @@ def kb_context_pack_handler(_ctx: Any, args: ContextPackInput) -> Any:
         for c in contradictions_section:
             text_parts.append(f"- {c['source_note_id']} contradicts {c['target_note_id']}")
 
-    return (
-        _ok_text("\n".join(text_parts)).model_dump()
-        if False
-        else _build_result(text="\n".join(text_parts), structured_content=structured)
-    )
+    return _build_result(text="\n".join(text_parts), structured_content=structured)
 
 
 def _build_result(text: str, structured_content: dict[str, Any]) -> Any:

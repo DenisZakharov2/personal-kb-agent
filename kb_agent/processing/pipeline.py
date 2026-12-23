@@ -79,6 +79,11 @@ class Pipeline:
             result = engine.embed(content)
             if result is not None:
                 self.state.save_embedding(note_id, result.embedding, result.model, result.dimension)
+                # Чанки для точного RAG (P4 B3).
+                try:
+                    engine.chunk_and_embed_note(self.state, note_id, content)
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("Чанки не созданы для заметки %s: %s", note_id, exc)
         except Exception as exc:  # noqa: BLE001
             logger.warning("Авто-эмбеддинг заметки %s не выполнен: %s", note_id, exc)
 
@@ -366,8 +371,16 @@ class Pipeline:
                     consecutive_failures = 0
                     continue
 
-                # Определяем тип источника
-                source_type = item["source_id"].split("_")[0]  # tg или yt
+                # Определяем тип источника через registro источников с нормализацией префиксов.
+                source_type = item["source_id"].split("_")[0]  # tg, yt, local, …
+                src = self.state.get_source(item["source_id"])
+                if src is not None:
+                    source_type = src.get("source_type", source_type)
+                source_type = {
+                    "tg": "telegram",
+                    "yt": "youtube",
+                    "local": "local_files",
+                }.get(source_type, source_type)
 
                 # Политика redaction (6.2): контент исключённых источников
                 # не отправляется внешнему LLM вообще — элемент пропускается.

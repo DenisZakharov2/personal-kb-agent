@@ -21,16 +21,22 @@ from pathlib import Path
 from typing import Any
 
 from kb_agent.storage.state import StateManager
-from kb_agent.storage.vault import VaultManager, atomic_write_text
+from kb_agent.storage.vault import (
+    SERVICE_DIRS,
+    SERVICE_FILES,
+    VaultManager,
+    _is_service_path,
+    atomic_write_text,
+)
 from kb_agent.utils.frontmatter import sanitize_frontmatter
 from kb_agent.utils.logger import setup_logger
 from kb_agent.utils.slug import slugify
 
 logger = setup_logger("kb_agent.core.vault_sync")
 
-# Папки/файлы, которые игнорируются при сканировании vault.
-IGNORED_DIRS = {".obsidian", ".trash", ".git"}
-IGNORED_NAMES = {"Digests", "Graph", "MOC.md"}
+# Папки/файлы, которые игнорируются при сканировании vault — единый фильтр из VaultManager.
+IGNORED_DIRS = SERVICE_DIRS
+IGNORED_NAMES = SERVICE_FILES
 
 # Регулярка для wikilinks: [[note_id|title]] или [[Title]].
 _WIKILINK_RE = re.compile(r"\[\[([^\]|]+)(?:\|[^\]]+)?\]\]")
@@ -53,7 +59,9 @@ class VaultSynchronizer:
         for root, dirs, filenames in os.walk(self.vault_dir):
             # Исключаем служебные директории.
             dirs[:] = [
-                d for d in dirs if d not in IGNORED_DIRS and not (Path(root) / d).is_symlink()
+                d
+                for d in dirs
+                if d not in IGNORED_DIRS and not (Path(root) / d).is_symlink()
             ]
             for name in filenames:
                 if not name.endswith(".md"):
@@ -61,6 +69,9 @@ class VaultSynchronizer:
                 if name in IGNORED_NAMES:
                     continue
                 p = Path(root) / name
+                # Пропускаем служебные пути (единый фильтр VaultManager).
+                if _is_service_path(p, self.vault_dir):
+                    continue
                 # Пропускаем симлинки, ведущие за пределы vault_dir.
                 if p.is_symlink():
                     try:
@@ -111,6 +122,7 @@ class VaultSynchronizer:
             }
 
         # 1. Обрабатываем все файлы с диска.
+        changed_files: list[Path] = []
         for p in disk_files:
             stats["processed"] += 1
             try:
@@ -150,12 +162,13 @@ class VaultSynchronizer:
             # Содержимое изменилось — парсим и обновляем заметку.
             self._sync_single_file(conn, p, rel_path, content, sha256, mtime_ns)
             stats["updated"] += 1
+            changed_files.append(p)
             if db_entry is None:
                 stats["added"] += 1
 
-        # Wikilinks: создаём manual-связи после того, как все заметки проиндексированы,
-        # чтобы целевая заметка гарантированно существовала в БД (независимо от порядка файлов).
-        for p in disk_files:
+        # Wikilinks: создаём manual-связи только для изменённых файлов,
+        # чтобы целевая заметка гарантированно существовала в БД.
+        for p in changed_files:
             try:
                 rel = p.resolve().relative_to(self.vault_dir.resolve())
                 rel_path = str(rel)
@@ -274,7 +287,11 @@ class VaultSynchronizer:
     # ------------------------------------------------------------- wikilinks
 
     def _sync_wikilinks(self, conn: sqlite3.Connection, source_note_id: str, body: str) -> None:
-        """Извлекает [[wikilinks]] из тела и пишет в note_links (link_type='manual')."""
+        """Извлекает [[wikilinks]] из тела и пишет в note_links (link_type='manual').
+
+        ``[[Целевой заголовок]]`` резолвится через поиск по ``LOWER(title)`` в notes,
+        а не только по точному note_id.
+        """
         for match in _WIKILINK_RE.finditer(body):
             target_raw = match.group(1).strip()
             if "|" in target_raw:
@@ -283,11 +300,20 @@ class VaultSynchronizer:
                 target_id = target_raw
             if not target_id or target_id == source_note_id:
                 continue
-            # Проверяем, что целевая заметка существует.
+            # Проверяем, что целевая заметка существует (по note_id или по LOWER(title)).
             target = self.state.get_note(target_id)
             if target is None:
-                # Попробуем искать по заголовку.
-                continue
+                row = (
+                    conn.execute(
+                        "SELECT note_id FROM notes WHERE LOWER(title) = LOWER(?) LIMIT 1",
+                        (target_id,),
+                    )
+                    .fetchone()
+                )
+                if row:
+                    target_id = str(row["note_id"])
+                else:
+                    continue
             try:
                 self.state.add_link(
                     source_note_id=source_note_id,

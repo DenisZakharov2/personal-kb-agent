@@ -171,7 +171,7 @@ class EmbeddingEngine:
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
         try:
-            with httpx.Client(timeout=60.0) as client:
+            with httpx.Client(timeout=60.0, trust_env=False) as client:
                 response = client.post(
                     url, json={"input": [text], "model": self.model_name}, headers=headers
                 )
@@ -249,6 +249,11 @@ class EmbeddingEngine:
                     dimension=result.dimension,
                 )
                 stats["indexed"] += 1
+                # Чанки для точного RAG по длинным документам (P4 B3).
+                try:
+                    self.chunk_and_embed_note(state, note_id, content)
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("Чанки не созданы для %s: %s", note_id, exc)
             except Exception as exc:  # noqa: BLE001
                 logger.error("Не удалось сохранить эмбеддинг для %s: %s", note_id, exc)
                 stats["errors"] += 1
@@ -277,7 +282,7 @@ class EmbeddingEngine:
         ``include_private=False`` исключает приватные заметки (нужно для
         внешнего MCP-агента, см. 6.2).
         """
-        result = self.embed(query)
+        result = self.embed(query, is_query=True)
         if result is None:
             return []
 
@@ -513,7 +518,7 @@ class EmbeddingEngine:
            (или max, если чанк один).
         3. Возвращаем top-limit заметок с ``best_chunk_text``.
         """
-        result = self.embed(query)
+        result = self.embed(query, is_query=True)
         if result is None:
             return []
 
@@ -591,8 +596,11 @@ class EmbeddingEngine:
         for nid, chunks in note_best.items():
             chunks.sort(key=lambda x: x[0], reverse=True)
             max_sim = chunks[0][0]
-            second_sim = chunks[1][0] if len(chunks) > 1 else 0.0
-            combined = 0.8 * max_sim + 0.2 * second_sim
+            if len(chunks) == 1:
+                combined = max_sim
+            else:
+                second_sim = chunks[1][0]
+                combined = 0.8 * max_sim + 0.2 * second_sim
             best_chunk = chunks[0][1]
             note_scores.append((combined, nid, best_chunk))
 

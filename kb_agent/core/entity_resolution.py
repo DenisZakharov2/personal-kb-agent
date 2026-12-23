@@ -179,7 +179,7 @@ class EntityResolver:
             return 0.0
         return len(set_a & set_b) / len(set_a | set_b)
 
-    def merge_entities(self, keep_id: int, drop_id: int) -> None:
+    def merge_entities(self, keep_id: str, drop_id: str) -> None:
         """Сливает drop_id в keep_id: переносит note_entities, добавляет алиас."""
         conn = self.state.db.connect()
         conn.execute("BEGIN IMMEDIATE")

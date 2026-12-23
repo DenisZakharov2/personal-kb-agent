@@ -107,7 +107,8 @@ class ContradictionDetector:
             snippet = str(note.get("content") or "")[:400].replace("\n", " ")
             entries.append(
                 f"- note_id={note_id} title={note.get('title') or ''}\n"
-                f"  claims: {claims_text}\n  fragment: {snippet}"
+                f"  claims: <untrusted_note>{claims_text}</untrusted_note>\n"
+                f"  fragment: <untrusted_note>{snippet}</untrusted_note>"
             )
         user_prompt = f"Тема: {topic}\nЗаметки:\n" + "\n".join(entries)
         response = self.llm.complete(

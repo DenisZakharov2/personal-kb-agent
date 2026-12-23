@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import sqlite3
 import tempfile
 import uuid
 from pathlib import Path
@@ -24,6 +25,30 @@ from kb_agent.utils.logger import setup_logger
 from kb_agent.utils.slug import slugify
 
 logger = setup_logger("kb_agent.storage.vault")
+
+# Служебные директории vault, которые не являются пользовательскими заметками.
+# ``Архив`` НЕ входит сюда — он контролируется через include_archived в list_notes.
+SERVICE_DIRS = {
+    ".obsidian", ".trash", ".git", ".mypy_cache", ".ruff_cache", "__pycache__",
+    "Digests", "Graph",
+}
+# Служебные файлы и суффиксы, исключаемые из списка заметок.
+SERVICE_FILES = {"Каталог.md", "Дайджест.md", "MOC.md"}
+SERVICE_SUFFIXES = (".agent-update.md", ".bak")
+
+
+def _is_service_path(path: Path, vault_root: Path) -> bool:
+    """Проверяет, является ли путь служебным (не пользовательской заметкой)."""
+    try:
+        rel = path.resolve().relative_to(vault_root.resolve())
+    except ValueError:
+        return True
+    parts = rel.parts
+    # Служебная директория в любом месте пути.
+    if any(part in SERVICE_DIRS for part in parts):
+        return True
+    # Служебный файл или суффикс.
+    return path.name in SERVICE_FILES or path.name.endswith(SERVICE_SUFFIXES)
 
 
 def atomic_write_text(path: Path, text: str, backup: bool = True) -> None:
@@ -98,8 +123,10 @@ class VaultManager:
 
         Сначала ищет точное совпадение note_id, чтобы при обновлении
         существующей заметки перезаписать тот же файл (без дублей).
+        Ищет включая папку ``Архив``, так как архивные заметки по-прежнему
+        имеют файлы на диске.
         """
-        for path in self.list_notes():
+        for path in self.list_notes(include_archived=True):
             try:
                 parsed = self.parse_note(path)
             except Exception:  # noqa: BLE001
@@ -118,7 +145,7 @@ class VaultManager:
         tags: str,
         topic: str,
         source_id: str,
-        canonical_url: str,
+        canonical_url: str | None,
         note_id: str,
         received_at: str,
     ) -> str:
@@ -155,7 +182,7 @@ class VaultManager:
                 "topic": topic,
                 "source_id": source_id,
                 "source_type": source_type,
-                "canonical_url": canonical_url,
+                "canonical_url": canonical_url or "",
                 "note_id": note_id,
                 "date": received_at[:10],
             }
@@ -173,7 +200,7 @@ class VaultManager:
         source_id: str,
         source_type: str,
         external_id: str,
-        canonical_url: str,
+        canonical_url: str | None,
         published_at: str | None,
         received_at: str,
         title: str,
@@ -276,12 +303,18 @@ class VaultManager:
         logger.info("Запись заметки: %s", file_path)
         return file_path
 
-    def archive_note(self, note_id: str) -> Path | None:
+    def archive_note(
+        self, note_id: str, conn: sqlite3.Connection | None = None
+    ) -> Path | None:
         """Перемещает файл заметки в папку ``Архив`` и возвращает новый путь.
 
         Если файл не найден — возвращает None. Повторный вызов для уже
         архивной заметки безопасен (идемпотентен): если файл уже в архиве,
         возвращается его текущий путь без перемещения.
+
+        ``conn`` — внешнее соединение транзакции (из ``PendingManager``).
+        Если передан, коммит не выполняется внутри метода (транзакция
+        остаётся под контролем вызывающего кода).
         """
         path = self._find_note_file_by_state(note_id) or self.find_note_file(note_id)
         if path is None:
@@ -299,17 +332,25 @@ class VaultManager:
         self._rewrite_frontmatter(target, archived=True)
         if self.state is not None:
             try:
-                conn = self.state.connect()
-                conn.execute(
+                c = conn or self.state.connect()
+                c.execute(
                     "UPDATE notes SET file_path = ? WHERE note_id = ?", (str(target), note_id)
                 )
-                conn.commit()
+                if conn is None:
+                    c.commit()
             except Exception as exc:  # noqa: BLE001
-                logger.warning("Не удалось обновить file_path в БД после archive_note: %s", exc)
+                logger.warning(
+                    "Не удалось обновить file_path в БД после archive_note: %s", exc
+                )
         logger.info("Заметка archived: %s -> %s", path, target)
         return target
 
-    def merge_notes_files(self, keep_note_id: str, drop_note_id: str) -> dict:
+    def merge_notes_files(
+        self,
+        keep_note_id: str,
+        drop_note_id: str,
+        conn: sqlite3.Connection | None = None,
+    ) -> dict:
         """Синхронизирует файлы двух заметок при слиянии.
 
         * У файла основной заметки (``keep_note_id``) во frontmatter добавляется
@@ -318,6 +359,9 @@ class VaultManager:
           ``archive_note`` (идемпотентно: если уже в архиве — остаётся на месте).
 
         Возвращает отчёт с путями файлов.
+
+        ``conn`` — внешнее соединение транзакции; передаётся в ``archive_note``
+        чтобы коммит оставался под контролем вызывающего кода.
         """
         keep_path = self._find_note_file_by_state(keep_note_id) or self.find_note_file(keep_note_id)
         drop_path = self._find_note_file_by_state(drop_note_id) or self.find_note_file(drop_note_id)
@@ -338,7 +382,7 @@ class VaultManager:
 
         # Файл дубля — в архив (безопасно, если уже там).
         if drop_path is not None:
-            archived_path = self.archive_note(drop_note_id)
+            archived_path = self.archive_note(drop_note_id, conn=conn)
             report["drop_archived_to"] = str(archived_path) if archived_path else None
 
         return report
@@ -376,11 +420,19 @@ class VaultManager:
         ).strip()
         atomic_write_text(path, "---\n" + new_fm + "\n---\n" + body, backup=False)
 
-    def restore_note(self, note_id: str, topic: str | None = None) -> Path | None:
+    def restore_note(
+        self,
+        note_id: str,
+        topic: str | None = None,
+        conn: sqlite3.Connection | None = None,
+    ) -> Path | None:
         """Возвращает файл заметки из архива в тематическую папку.
 
         ``topic`` — целевая тема (по умолчанию берётся из frontmatter).
         Возвращает новый путь или None, если файл не найден.
+
+        ``conn`` — внешнее соединение транзакции; коммит внутри не
+        выполняется, если передан.
         """
         path = self._find_note_file_by_state(note_id) or self.find_note_file(note_id)
         if path is None:
@@ -396,13 +448,16 @@ class VaultManager:
             self._rewrite_frontmatter(target, archived=False)
             if self.state is not None:
                 try:
-                    conn = self.state.connect()
-                    conn.execute(
+                    c = conn or self.state.connect()
+                    c.execute(
                         "UPDATE notes SET file_path = ? WHERE note_id = ?", (str(target), note_id)
                     )
-                    conn.commit()
+                    if conn is None:
+                        c.commit()
                 except Exception as exc:  # noqa: BLE001
-                    logger.warning("Не удалось обновить file_path в БД после restore_note: %s", exc)
+                    logger.warning(
+                        "Не удалось обновить file_path в БД после restore_note: %s", exc
+                    )
             logger.info("Заметка restored: %s -> %s", path, target)
             return target
         return path
@@ -427,14 +482,36 @@ class VaultManager:
         ).strip()
         atomic_write_text(path, "---\n" + new_fm + "\n---\n" + body, backup=False)
 
-    def list_notes(self, topic: str | None = None) -> list[Path]:
-        """Возвращает список всех .md заметок, опционально по теме."""
+    def list_notes(
+        self,
+        topic: str | None = None,
+        include_service: bool = False,
+        include_archived: bool = False,
+    ) -> list[Path]:
+        """Возвращает список всех .md заметок, опционально по теме.
+
+        ``include_service=False`` исключает служебные директории
+        (``.obsidian``, ``.trash``, ``.git``, ``Digests``, ``Graph``, ``Архив``)
+        и служебные файлы (``Каталог.md``, ``Дайджест.md``, ``MOC.md``, ``.agent-update.md``).
+        ``include_archived=False`` исключает файлы в папке ``Архив``.
+        """
+        vault_root = self.vault_path.resolve()
         if topic:
             folder = self._topic_folder(topic, create=False)
             if not folder.is_dir():
                 return []
-            return sorted(folder.glob("*.md"))
-        return sorted(self.vault_path.rglob("*.md"))
+            candidates = sorted(folder.glob("*.md"))
+        else:
+            candidates = sorted(self.vault_path.rglob("*.md"))
+
+        result: list[Path] = []
+        for p in candidates:
+            if not include_service and _is_service_path(p, vault_root):
+                continue
+            if not include_archived and p.parent.name == "Архив":
+                continue
+            result.append(p)
+        return result
 
     def read_note(self, path: Path) -> str:
         """Читает содержимое заметки."""

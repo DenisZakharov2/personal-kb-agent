@@ -378,7 +378,12 @@ class ProactiveRepository:
         status: str = "active",
         embedding_blob: bytes | None = None,
     ) -> dict[str, Any]:
-        """Создаёт или обновляет контекст проекта по slug (BEGIN IMMEDIATE + SAVEPOINT)."""
+        """Создаёт или обновляет контекст проекта по slug (BEGIN IMMEDIATE + SAVEPOINT).
+
+        ``None`` в списковых полях означает «не трогать текущее значение» при обновлении;
+        ``[]`` — явная очистка поля. Если 어떤 из текстовых полей проекта меняется,
+        ``embedding_blob`` сбрасывается в ``None`` (пересчитается лениво).
+        """
         clean_slug = slugify(slug) or slug.strip().lower()
         if not clean_slug:
             raise ValueError("Поле slug не может быть пустым")
@@ -395,17 +400,40 @@ class ProactiveRepository:
         existing = self.get_project_by_slug(clean_slug)
         project_id = existing["project_id"] if existing else f"prj_{uuid.uuid4().hex[:12]}"
 
-        approach_val = _clean_str_list(chosen_approach)
-        risks_val = _clean_str_list(known_risks)
-        questions_val = _clean_str_list(open_questions)
-        constraints_val = _clean_str_list(constraints)
-        entities_val = _clean_str_list(key_entities)
-        topics_val = _clean_str_list(related_topics)
+        # none_vs_empty: None = не трогать, [] = очистить, иначе — новое значение.
+        def _resolve(new_val: list[str] | None, existing_val: list[str]) -> list[str]:
+            if new_val is None:
+                return existing_val
+            return _clean_str_list(new_val)
+
+        approach_val = _resolve(chosen_approach, existing.get("chosen_approach", []) if existing else [])
+        risks_val = _resolve(known_risks, existing.get("known_risks", []) if existing else [])
+        questions_val = _resolve(open_questions, existing.get("open_questions", []) if existing else [])
+        constraints_val = _resolve(constraints, existing.get("constraints", []) if existing else [])
+        entities_val = _resolve(key_entities, existing.get("key_entities", []) if existing else [])
+        topics_val = _resolve(related_topics, existing.get("related_topics", []) if existing else [])
+
+        # Если хоть одно текстовое поле передано явно (не None) — сбрасываем эмбеддинг,
+        # чтобы _ensure_project_embedding пересчитал вектор при следующем сканировании.
+        text_fields_changed = (
+            existing is not None
+            and (
+                chosen_approach is not None
+                or known_risks is not None
+                or open_questions is not None
+                or constraints is not None
+                or key_entities is not None
+                or related_topics is not None
+            )
+        )
+        blob_to_save = embedding_blob
+        if text_fields_changed and embedding_blob is None:
+            blob_to_save = None
 
         with self._db.transaction() as tx, self._db.savepoint("sp_upsert_project"):
             if existing:
                 blob = (
-                    embedding_blob if embedding_blob is not None else existing.get("embedding_blob")
+                    blob_to_save if blob_to_save is not None else existing.get("embedding_blob")
                 )
                 tx.execute(
                     """
@@ -941,6 +969,7 @@ class ProactiveRepository:
         status: str,
         snooze_days: int = 7,
         user_note: str | None = None,
+        include_private: bool = False,
     ) -> dict[str, Any]:
         """Фиксирует реакцию пользователя и пересчитывает адаптивную калибровку."""
         if status not in VALID_ACK_STATUSES:
@@ -1018,8 +1047,13 @@ class ProactiveRepository:
                 ),
             )
 
-        updated_insight = self.get_insight(insight_id, include_private=True)
-        assert updated_insight is not None
+        updated_insight = self.get_insight(insight_id, include_private=include_private)
+        if updated_insight is None:
+            return {
+                "insight": {"insight_id": insight_id, "status": status},
+                "trigger_state": self.get_trigger_state(project_id, trigger_type),
+                "needs_context_review": False,
+            }
         needs_context_review = status == "irrelevant" and new_dismissals >= 3
         return {
             "insight": updated_insight,

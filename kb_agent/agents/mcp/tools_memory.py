@@ -14,7 +14,6 @@ from kb_agent.agents.mcp.helpers import _error_result, _ok_text
 from kb_agent.agents.mcp.registry import ToolTier, register_tool
 from kb_agent.agents.mcp.runtime import _runtime
 from kb_agent.config import AppConfig
-from kb_agent.core.embeddings import EmbeddingEngine
 from kb_agent.core.memory import MemoryEngine
 from kb_agent.storage.state import StateManager
 
@@ -25,6 +24,9 @@ class RememberInput(BaseModel):
     importance: int = Field(default=3, ge=1, le=5, description="Важность факта от 1 до 5")
     ttl_days: int | None = Field(default=0, ge=0, description="TTL в днях (0 — без ограничения)")
     session_id: str | None = Field(default=None, description="Идентификатор сессии")
+    namespace: str = Field(default="default", max_length=64, description="Пространство имён памяти")
+    agent_id: str | None = Field(default=None, max_length=128, description="Идентификатор агента-источника")
+    source_note_ids: list[str] = Field(default=[], description="note_id-источники факта")
 
 
 class RecallInput(BaseModel):
@@ -36,6 +38,7 @@ class RecallInput(BaseModel):
     limit: int = Field(default=5, ge=1, le=20, description="Максимум результатов")
     min_importance: int = Field(default=1, ge=1, le=5, description="Минимальная важность (1–5)")
     include_kb: bool = Field(default=True, description="Искать также в основной базе знаний")
+    namespace: str = Field(default="default", max_length=64, description="Пространство имён памяти")
 
 
 class ForgetInput(BaseModel):
@@ -65,12 +68,14 @@ def kb_remember_handler(_ctx: Any, args: RememberInput) -> Any:
     importance = int(args.importance or 3)
     ttl_days = args.ttl_days
     session_id = args.session_id
-    memory_id = state.add_memory(
+    memory_id = MemoryEngine(
+        state, embedding_engine=_runtime.get_embedding_engine(_config)
+    ).remember(
         content=content,
-        tags=",".join(tags),
+        tags=tags,
         importance=importance,
-        ttl_days=ttl_days,
         session_id=session_id,
+        ttl_days=ttl_days,
     )
     lines = [
         "## Факт сохранён в память агента",
@@ -102,7 +107,7 @@ def kb_recall_handler(_ctx: Any, args: RecallInput) -> Any:
     include_kb = args.include_kb
     current_session_id = args.current_session_id or None
 
-    recalled = MemoryEngine(state, embedding_engine=EmbeddingEngine(config=config)).recall(
+    recalled = MemoryEngine(state, embedding_engine=_runtime.get_embedding_engine(config)).recall(
         query,
         session_id=session_id,
         current_session_id=current_session_id,

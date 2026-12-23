@@ -36,6 +36,28 @@ def _fresh_state(request: Request) -> StateManager:
     return StateManager(Path(db_path))
 
 
+async def _form_or_json(request: Request) -> dict[str, Any]:
+    """Читает параметры из Form (application/x-www-form-urlencoded) или JSON-тела.
+
+    Браузерные формы посылают csrf_token/score/comment/revision в теле POST;
+    MCP/JS клиенты — JSON. Поддерживаем оба способа.
+    """
+    try:
+        form = await request.form()
+        data = {k: v for k, v in form.items()}
+        if data:
+            return data
+    except Exception:  # noqa: BLE001, S110 - intentionally silent, try next parser
+        pass
+    try:
+        raw = await request.json()
+        if isinstance(raw, dict):
+            return raw
+    except Exception:  # noqa: BLE001, S110 - intentionally silent, fall through to {}
+        pass
+    return {}
+
+
 # ------------------------------------------------------------------ health
 
 
@@ -134,18 +156,25 @@ def api_pending(request: Request) -> Any:
 
 
 @router.post("/api/pending/{change_id}/approve")
-def api_pending_approve(
+async def api_pending_approve(
     request: Request,
     change_id: str,
-    csrf_token: str | None = None,
 ) -> Any:
     """Подтверждает pending-запрос через PendingManager.confirm_change."""
-    if not verify_csrf_token(request, csrf_token):
+    body = await _form_or_json(request)
+    csrf_token = str(body.get("csrf_token") or "")
+    revision = body.get("revision")
+    if revision is not None:
+        try:
+            revision = int(revision)
+        except (TypeError, ValueError):
+            revision = None
+    if not verify_csrf_token(request, csrf_token or None):
         raise HTTPException(status_code=403, detail="Invalid CSRF token")
 
     fresh_state = _fresh_state(request)
     try:
-        pm = PendingManager(fresh_state)
+        pm = PendingManager(fresh_state, config=request.app.state.kb_config)
         row = (
             fresh_state.db.connect()
             .execute(
@@ -162,27 +191,28 @@ def api_pending_approve(
         pm.confirm_change(change_id, revision=int(row["revision"] or 0))
     except HTTPException:
         raise
-    except Exception as exc:  # pragma: no cover - защита от неожиданных ошибок
+    except Exception:  # pragma: no cover - защита от неожиданных ошибок
         logger.exception("Ошибка при подтверждении pending %s", change_id)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(status_code=500, detail="pending change not applied")
     finally:
         fresh_state.close()
     return {"status": "approved", "change_id": change_id}
 
 
 @router.post("/api/pending/{change_id}/reject")
-def api_pending_reject(
+async def api_pending_reject(
     request: Request,
     change_id: str,
-    csrf_token: str | None = None,
 ) -> Any:
     """Отклоняет pending-запрос через PendingManager.reject_change."""
-    if not verify_csrf_token(request, csrf_token):
+    body = await _form_or_json(request)
+    csrf_token = str(body.get("csrf_token") or "")
+    if not verify_csrf_token(request, csrf_token or None):
         raise HTTPException(status_code=403, detail="Invalid CSRF token")
 
     fresh_state = _fresh_state(request)
     try:
-        pm = PendingManager(fresh_state)
+        pm = PendingManager(fresh_state, config=request.app.state.kb_config)
         row = (
             fresh_state.db.connect()
             .execute(
@@ -199,9 +229,9 @@ def api_pending_reject(
         pm.reject_change(change_id)
     except HTTPException:
         raise
-    except Exception as exc:  # pragma: no cover - защита от неожиданных ошибок
+    except Exception:  # pragma: no cover - защита от неожиданных ошибок
         logger.exception("Ошибка при отклонении pending %s", change_id)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(status_code=500, detail="pending change not rejected")
     finally:
         fresh_state.close()
     return {"status": "rejected", "change_id": change_id}
@@ -211,15 +241,22 @@ def api_pending_reject(
 
 
 @router.post("/api/notes/{note_id}/feedback")
-def api_note_feedback(
+async def api_note_feedback(
     request: Request,
     note_id: str,
-    csrf_token: str | None = None,
-    score: int = Query(default=..., ge=1, le=5),
-    comment: str = Query(default=""),
 ) -> Any:
     """Сохраняет оценку 1-5 и комментарий в feedback."""
-    if not verify_csrf_token(request, csrf_token):
+    body = await _form_or_json(request)
+    csrf_token = str(body.get("csrf_token") or "")
+    score_raw = body.get("score")
+    try:
+        score = int(score_raw) if score_raw is not None else None
+    except (TypeError, ValueError):
+        score = None
+    comment = str(body.get("comment") or "")
+    if score is None or not (1 <= score <= 5):
+        raise HTTPException(status_code=422, detail="score must be 1..5")
+    if not verify_csrf_token(request, csrf_token or None):
         raise HTTPException(status_code=403, detail="Invalid CSRF token")
 
     fresh_state = _fresh_state(request)
@@ -247,7 +284,7 @@ def api_graph(
     try:
         from kb_agent.core.graph import build_graph
 
-        graph = build_graph(fresh_state)
+        graph = build_graph(fresh_state, include_private=False)
     finally:
         fresh_state.close()
 

@@ -13,8 +13,9 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 from uuid import UUID
 
 from mcp.types import Resource, ResourceTemplate
@@ -22,7 +23,6 @@ from mcp.types import Resource, ResourceTemplate
 from kb_agent.agents.mcp.helpers import _wrap_untrusted_note
 from kb_agent.agents.mcp.runtime import _runtime
 from kb_agent.config import AppConfig
-from kb_agent.core.digest import build_moc
 from kb_agent.core.metrics import get_metrics
 from kb_agent.storage.state import StateManager
 from kb_agent.utils.logger import setup_logger
@@ -131,7 +131,7 @@ def _read_profile(config: AppConfig) -> dict[str, Any]:
         user = data.get("user", data) if isinstance(data, dict) else {}
         # Только безопасные поля — без токенов, путей, секретов.
         safe: dict[str, Any] = {}
-        for key in ("topics", "goals", "interests", "language"):
+        for key in ("topics", "goals", "goal", "tasks", "interests", "language"):
             if key in user:
                 safe[key] = user[key]
         return safe
@@ -170,10 +170,25 @@ async def read_resource(uri: Any) -> str:
         return json.dumps(data, ensure_ascii=False, indent=2)
 
     if path == "/moc":
-        result = build_moc(state, llm, config, topic=None, all_topics=True, include_private=False)
-        if isinstance(result, list):
-            return "\n".join(str(p) for p in result)
-        return str(result or "")
+        # Читаем существующий vault/MOC.md или формируем Markdown в памяти
+        # с include_private=False — без записи на диск и без LLM-вызова.
+        vault_path = Path(config.vault_dir) if config.vault_dir else Path(config.data_dir) / "vault"
+        moc_file = vault_path / "MOC.md"
+        if moc_file.exists():
+            return moc_file.read_text(encoding="utf-8")
+        notes = state.list_notes_by_period(
+            include_archived=False, include_private=False, limit=1000
+        )
+        excluded_fn = llm.is_source_excluded if hasattr(llm, "is_source_excluded") else None
+        lines: list[str] = ["# Карта контента (MOC)", ""]
+        for n in notes:
+            sid = n.get("source_id")
+            if excluded_fn is not None and excluded_fn(sid):
+                continue
+            title = n.get("title") or n.get("note_id") or "Без названия"
+            topic = n.get("topic") or "Общее"
+            lines.append(f"- [[{n.get('note_id')}|{title}]] ({topic})")
+        return "\n".join(lines)
 
     if path == "/digests/latest":
         digests = state.list_digests(limit=1)
@@ -185,9 +200,14 @@ async def read_resource(uri: Any) -> str:
             from pathlib import Path as _Path
 
             p = _Path(file_path)
-            if p.exists():
-                return p.read_text(encoding="utf-8")
-        return digest.get("content", "") or "(дайджест без содержимого)"
+            vault_root = Path(config.vault_dir).resolve() if config.vault_dir else Path(config.data_dir).resolve() / "vault"
+            if p.exists() and p.resolve().is_relative_to(vault_root.resolve()):
+                return _wrap_untrusted_note(
+                    p.read_text(encoding="utf-8"), digest.get("digest_id", "latest"), "Дайджест"
+                )
+        return _wrap_untrusted_note(
+            digest.get("content", "") or "(дайджест без содержимого)", digest.get("digest_id", "latest"), "Дайджест"
+        )
 
     if path == "/metrics":
         metrics = get_metrics(state)
@@ -196,7 +216,7 @@ async def read_resource(uri: Any) -> str:
     # --- Resource Templates ---
 
     if path.startswith("/notes/"):
-        note_id = path[len("/notes/") :]
+        note_id = unquote(path[len("/notes/"):])
         if not note_id:
             raise ValueError("note_id не указан в URI")
         note = state.get_note(note_id)
@@ -209,7 +229,7 @@ async def read_resource(uri: Any) -> str:
         return _wrap_untrusted_note(content, note_id, title)
 
     if path.startswith("/topics/"):
-        topic = path[len("/topics/") :]
+        topic = unquote(path[len("/topics/"):])
         if not topic:
             raise ValueError("topic не указан в URI")
         notes = state.list_notes_by_topic(topic, limit=50, include_private=False)
@@ -226,7 +246,7 @@ async def read_resource(uri: Any) -> str:
         return json.dumps({"topic": topic, "notes": topics_result}, ensure_ascii=False, indent=2)
 
     if path.startswith("/sessions/"):
-        session_id = path[len("/sessions/") :]
+        session_id = unquote(path[len("/sessions/"):])
         if not session_id:
             raise ValueError("session_id не указан в URI")
         session_raw = state.get_session(session_id)
@@ -289,7 +309,7 @@ async def read_resource(uri: Any) -> str:
         return json.dumps(payload, ensure_ascii=False, indent=2)
 
     if path.startswith("/projects/") and path.endswith("/insights"):
-        slug = path[len("/projects/") : -len("/insights")].strip("/")
+        slug = unquote(path[len("/projects/") : -len("/insights")].strip("/"))
         if not slug:
             raise ValueError("slug проекта не указан в URI")
         project = state.proactive.get_project_by_slug(slug)

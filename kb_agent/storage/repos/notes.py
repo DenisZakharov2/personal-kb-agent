@@ -59,6 +59,36 @@ class NotesRepository:
                 and existing["content_hash"] is not None
                 and existing["content_hash"] == content_hash
             ):
+                # Контент не изменился, но метаданные (title, tags, topic, is_private, …)
+                # могли измениться — обновляем их в notes, не трогая content/content_hash.
+                c.execute(
+                    """
+                    UPDATE notes
+                    SET title = ?,
+                        tags = ?,
+                        topic = ?,
+                        source_id = ?,
+                        external_id = ?,
+                        canonical_url = ?,
+                        file_path = ?,
+                        is_private = ?,
+                        is_archived = ?,
+                        updated_at = datetime('now')
+                    WHERE note_id = ?
+                    """,
+                    (
+                        title,
+                        tags,
+                        topic,
+                        source_id,
+                        external_id,
+                        canonical_url,
+                        file_path,
+                        is_private,
+                        is_archived,
+                        note_id,
+                    ),
+                )
                 c.execute("DELETE FROM notes_fts WHERE note_id = ?", (note_id,))
                 c.execute(
                     """
@@ -406,10 +436,13 @@ class NotesRepository:
             params.append(topic)
         if tags:
             for tag in tags:
-                if not tag.strip():
+                tag = tag.strip().lower()
+                if not tag:
                     continue
-                conditions.append("',' || COALESCE(n.tags, '') || ',' LIKE ?")
-                params.append(f"%,{tag.strip()},%")
+                # Экранируем % и _ для LIKE, иначе тег со спецсимволами ломает шаблон.
+                tag_esc = re.sub(r"([%_])", r"\\\1", tag)
+                conditions.append("',' || COALESCE(LOWER(n.tags), '') || ',' LIKE ?")
+                params.append(f"%,{tag_esc},%")
         if date_from is not None:
             conditions.append("date(n.created_at) >= date(?)")
             params.append(date_from)

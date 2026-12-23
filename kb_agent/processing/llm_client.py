@@ -133,10 +133,14 @@ class LLMResponse:
 
 
 def _probe_local_ollama_model() -> str | None:
-    """Первая доступная модель локального Ollama или None (P3 local-only)."""
+    """Первая доступная модель локального Ollama или None (P3 local-only).
+
+    Базовый URL берётся из ``KB_OPENAI_BASE_URL``, иначе ``http://localhost:11434``.
+    """
+    base_url = os.environ.get("KB_OPENAI_BASE_URL", "http://localhost:11434").rstrip("/")
     try:
         with httpx.Client(timeout=0.5, trust_env=False) as client:
-            response = client.get("http://localhost:11434/api/tags")
+            response = client.get(f"{base_url}/api/tags")
             if response.status_code != 200:
                 return None
             models = response.json().get("models") or []
@@ -583,6 +587,23 @@ class LLMClient:
         запрете/ошибке генератор пуст, причина — в self.last_response.error.
         """
         model = model or self.model
+        from kb_agent.utils.observability import llm_span
+
+        with llm_span("llm.complete_stream", model=model, provider=self.provider):
+            return self._complete_stream_impl(
+                messages, model=model, temperature=temperature, max_tokens=max_tokens
+            )
+
+    def _complete_stream_impl(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        model: str | None = None,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+    ) -> Iterator[str]:
+        """Внутренняя реализация потокового запроса (вызывается из llm_span)."""
+        model = model or self.model
         temperature = temperature if temperature is not None else self.temperature
         max_tokens = max_tokens or self.max_tokens
         policy_error = self.privacy_policy_error()
@@ -606,6 +627,35 @@ class LLMClient:
                 error="API ключ LLM не задан",
             )
             return
+
+        # LLM-as-judge: подозрительные пользовательские сообщения второй
+        # проверкой отдаём LLM-судье; BLOCK — поток не стартует.
+        if self.llm_judge_enabled and not self._in_judge_call:
+            try:
+                from kb_agent.utils.prompt_security import prompt_scanner
+
+                suspicious = [
+                    str(message.get("content") or "")
+                    for message in messages
+                    if (message.get("role") or "").strip().lower() != "system"
+                    and not prompt_scanner.scan(str(message.get("content") or ""))[0]
+                ]
+            except Exception:  # noqa: BLE001
+                suspicious = []
+            if suspicious and not self._llm_judge_allows("\n\n".join(suspicious)):
+                logger.warning(
+                    "LLM-judge заблокировал потоковый запрос с признаками prompt injection"
+                )
+                self.last_response = LLMResponse(
+                    text="",
+                    model=model,
+                    prompt_tokens=0,
+                    completion_tokens=0,
+                    latency_ms=0.0,
+                    error="LLM-judge заблокировал запрос с признаками prompt injection",
+                )
+                return
+
         if self.circuit_open:
             now = time.time()
             if (

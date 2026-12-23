@@ -138,5 +138,5 @@ def backup_before_migration(db_path: Path) -> None:
         return
     ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
     dest = db_path.with_suffix(f".bak.{ts}{db_path.suffix}")
-    db = Database(db_path)
-    db.backup_to(dest)
+    with Database(db_path) as db:
+        db.backup_to(dest)

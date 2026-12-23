@@ -132,7 +132,7 @@ def kb_draft_note_handler(_ctx: Any, args: DraftNoteInput) -> Any:
 
     # Индексируем в БД с topic="Drafts".
     try:
-        note_id = f"draft-{safe_title}"
+        note_id = f"draft-{candidate.stem}"
         state.index_note(
             note_id=note_id,
             title=args.title,

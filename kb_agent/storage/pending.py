@@ -443,7 +443,7 @@ class PendingManager:
         config = self.config or load_config()
         self.state.merge_notes(keep_note_id, drop_note_id, conn=conn)
         vault = VaultManager(config, self.state)
-        vault.merge_notes_files(keep_note_id, drop_note_id)
+        vault.merge_notes_files(keep_note_id, drop_note_id, conn=conn)
 
     def _apply_append_note(
         self,
@@ -472,6 +472,7 @@ class PendingManager:
             external_id=note.get("external_id"),
             canonical_url=note.get("canonical_url"),
             file_path=note.get("file_path"),
+            content_hash=hashlib.sha256(updated_content.encode("utf-8")).hexdigest(),
             is_private=int(note.get("is_private") or 0),
             is_archived=int(note.get("is_archived") or 0),
             conn=conn,

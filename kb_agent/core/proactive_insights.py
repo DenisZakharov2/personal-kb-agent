@@ -260,7 +260,11 @@ class ProactiveInsightEngine:
             res = self.embedding_engine.embed(text, is_query=False)
             if res is None:
                 return None
-            vec = res.vector if hasattr(res, "vector") else res
+            vec = getattr(res, "embedding", None)
+            if vec is None:
+                vec = getattr(res, "vector", None)
+            if vec is None:
+                vec = res
             if isinstance(vec, (list, tuple)) and vec:
                 return pack_vector(vec)
         except Exception as exc:  # noqa: BLE001
@@ -304,6 +308,10 @@ class ProactiveInsightEngine:
                 return
             user = data.get("user", data) if isinstance(data.get("user"), dict) else data
             goals = user.get("active_goals") or user.get("goals") or []
+            if not goals:
+                goal = user.get("goal")
+                if goal:
+                    goals = [goal]
             if isinstance(goals, str):
                 goals = [goals]
             if isinstance(goals, list) and goals:
@@ -364,7 +372,7 @@ class ProactiveInsightEngine:
                 """
                 SELECT ne.note_id, LOWER(e.name) AS ename
                 FROM note_entities ne
-                JOIN entities e ON e.entity_id = ne.entity_id
+                JOIN entities e ON e.id = ne.entity_id
                 """
             ).fetchall()
             for r in rows:

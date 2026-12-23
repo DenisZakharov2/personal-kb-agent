@@ -12,6 +12,9 @@ from typing import Any
 
 from kb_agent.core.vector_math import cosine_scores_matrix, pack_vector
 from kb_agent.storage.db import Database
+from kb_agent.utils.logger import setup_logger
+
+logger = setup_logger("kb_agent.storage.repos.embeddings")
 
 
 class EmbeddingRepository:
@@ -197,21 +200,31 @@ class EmbeddingRepository:
         vectors: list[bytes] = []
         note_ids: list[str] = []
         dims: dict[str, int] = {}
+        query_dim = len(query_embedding)
         for row in emb_rows:
             blob = row["embedding_blob"]
             if blob is None:
                 # Legacy-запись без BLOB — пропускаем (или можно сделать ленивый fallback на JSON)
                 continue
+            if len(blob) != query_dim * 4:
+                # Блоб несовпадающей размерности (смена модели) — пропускаем с предупреждением.
+                logger.warning(
+                    "Пропущен эмбеддинг %s с размерностью %s, ожидается %s",
+                    row["note_id"],
+                    len(blob) // 4,
+                    query_dim,
+                )
+                continue
             vectors.append(bytes(blob))
             note_ids.append(str(row["note_id"]))
-            dims[str(row["note_id"])] = int(row["dimension"] or 384)
+            dims[str(row["note_id"])] = int(row["dimension"] or query_dim)
 
         if not vectors:
             return []
 
         # Все векторы должны иметь одинаковую размерность для numpy-матрицы.
-        # Берём размерность первого вектора.
-        dim = dims[note_ids[0]]
+        # Берём размерность запроса (все отфильтрованные блобы уже совпадают).
+        dim = query_dim
         scores = cosine_scores_matrix(vectors, query_embedding, dim)
 
         scored: list[tuple[float, str]] = []

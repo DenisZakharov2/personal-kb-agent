@@ -13,6 +13,7 @@ import feedparser  # type: ignore[import-untyped]
 import httpx
 from bs4 import BeautifulSoup
 
+from kb_agent import __version__
 from kb_agent.storage.state import StateManager
 from kb_agent.utils.logger import setup_logger
 from kb_agent.utils.net_security import UnsafeURLError, safe_fetch_bytes
@@ -51,7 +52,7 @@ def collect_rss_source(
             feed_url,
             timeout=30.0,
             headers={
-                "User-Agent": "personal-kb-agent/0.3 (+https://github.com/DenisZakharov2/personal-kb-agent)"
+                "User-Agent": f"personal-kb-agent/{__version__} (+https://github.com/DenisZakharov2/personal-kb-agent)"
             },
         )
         parsed = feedparser.parse(raw_feed)

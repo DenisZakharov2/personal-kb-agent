@@ -7,15 +7,16 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import random
 import re
 import time
 
-import httpx
 from bs4 import BeautifulSoup
 
 from kb_agent.storage.state import StateManager
 from kb_agent.utils.logger import setup_logger
+from kb_agent.utils.net_security import UnsafeURLError, safe_fetch_bytes
 from kb_agent.utils.spam import SPAM_KEYWORDS, detect_spam, is_spam
 
 logger = setup_logger("kb_agent.sources.telegram")
@@ -52,28 +53,29 @@ def _clean_html(raw_html: str | None) -> str:
 
 
 def _fetch_channel_html(url: str, channel: str, *, attempts: int = 3) -> str:
-    """GET страницы канала с экспоненциальным backoff при сетевых/5xx ошибках."""
+    """GET страницы канала с экспоненциальным backoff при сетевых/5xx ошибках.
+
+    Все внешние запросы через ``safe_fetch_bytes`` (SSRF-защита, лимит размера,
+    контроль редиректов, ``trust_env=False``).
+    """
     last_error = ""
     for attempt in range(max(1, attempts)):
         try:
-            with httpx.Client(timeout=20) as client:
-                response = client.get(url, headers=HEADERS)
-            if response.status_code == 200:
-                return response.text
-            last_error = f"статус {response.status_code}"
-            if response.status_code not in (429, 500, 502, 503, 504):
-                break
-        except httpx.RequestError as exc:
-            last_error = str(exc)
-        if attempt + 1 < attempts:
-            delay = 0.5 * (2**attempt) + random.uniform(0, 0.5)
-            logger.warning(
-                "Telegram %s: запрос не удался (%s), повтор через %.1f с",
-                channel,
-                last_error,
-                delay,
+            raw_bytes, _final_url, encoding = safe_fetch_bytes(
+                url, timeout=20.0, headers=HEADERS
             )
-            time.sleep(delay)
+            return raw_bytes.decode(encoding or "utf-8", errors="replace")
+        except (UnsafeURLError, Exception) as exc:  # noqa: BLE001
+            last_error = str(exc)
+            if attempt + 1 < attempts:
+                delay = 0.5 * (2**attempt) + random.uniform(0, 0.5)
+                logger.warning(
+                    "Telegram %s: запрос не удался (%s), повтор через %.1f с",
+                    channel,
+                    last_error,
+                    delay,
+                )
+                time.sleep(delay)
     raise RuntimeError(f"Не удалось открыть {channel} ({last_error})")
 
 
@@ -101,8 +103,16 @@ def _fetch_via_telethon_sync(channel: str, limit: int) -> list[dict] | None:
         return None
 
     async def _run() -> list[dict]:
-        client = TelegramClient(None, int(api_id), api_hash)
-        await client.start()
+        session_name = os.environ.get("KB_TELEGRAM_SESSION", "kb_agent_telegram")
+        client = TelegramClient(session_name, int(api_id), api_hash)
+        await client.connect()
+        if not await client.is_user_authorized():
+            logger.warning(
+                "Telethon сессия %s не авторизована — установите KB_TELEGRAM_SESSION "
+                "или пройдите интерактивную авторизацию отдельно.",
+                session_name,
+            )
+            return []
         try:
             entity = await client.get_entity(channel)
             posts: list[dict] = []

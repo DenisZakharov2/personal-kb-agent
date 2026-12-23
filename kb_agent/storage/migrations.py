@@ -306,16 +306,6 @@ def _migrate_v39_proactive_insights(conn: sqlite3.Connection) -> None:
 
     Выполняется атомарно в BEGIN IMMEDIATE + SAVEPOINT. Идемпотентна.
     """
-    from pathlib import Path as _Path
-
-    from kb_agent.storage.db import backup_before_migration
-
-    db_row = conn.execute("PRAGMA database_list").fetchone()
-    if db_row and len(db_row) >= 3 and db_row[2]:
-        try:
-            backup_before_migration(_Path(str(db_row[2])))
-        except Exception:  # noqa: BLE001
-            logger.warning("Не удалось создать бэкап перед миграцией v39")
 
     conn.execute("BEGIN IMMEDIATE")
     try:
@@ -973,6 +963,19 @@ def init_schema(conn: sqlite3.Connection) -> int:
         "SELECT version FROM schema_version ORDER BY version DESC LIMIT 1"
     ).fetchone()
     current_version = row["version"] if row else 0
+    # Бэкап перед деструктивными миграциями только на существующей БД (current_version > 0),
+    # чтобы не плодить .bak.*.db на свежих установках.
+    if current_version > 0:
+        from pathlib import Path as _Path
+
+        from kb_agent.storage.db import backup_before_migration
+
+        db_row = conn.execute("PRAGMA database_list").fetchone()
+        if db_row and len(db_row) >= 3 and db_row[2]:
+            try:
+                backup_before_migration(_Path(str(db_row[2])))
+            except Exception:  # noqa: BLE001
+                logger.warning("Не удалось создать бэкап перед миграцией")
     for version, step in _SCHEMA:
         if version > current_version:
             if callable(step):

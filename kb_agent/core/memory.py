@@ -112,9 +112,6 @@ class MemoryEngine:
         if engine is not None and candidates and engine.is_available():
             query_result = engine.embed(query, is_query=True)
             if query_result is not None:
-                from kb_agent.core.vector_math import pack_vector
-
-                pack_vector(query_result.embedding)
 
                 # Сначала пробуем использовать кэшированные embedding_blob из БД.
                 blobs: list[bytes] = []
@@ -126,14 +123,36 @@ class MemoryEngine:
                         idx_map.append(i)
 
                 if blobs:
-                    # Все эмбеддинги памяти имеют одинаковую размерность (384 для e5-small)
-                    dim = 384
-                    scores = cosine_scores_matrix(blobs, query_result.embedding, dim)
-                    for idx, sim in zip(idx_map, scores):
-                        memory = ranked[idx]
-                        memory["semantic_score"] = round(max(0.0, sim), 4)
-                        importance_norm = float(memory.get("importance") or 1) / 5.0
-                        memory["_final_score"] = 0.7 * max(0.0, sim) + 0.3 * importance_norm
+                    # Размерность берём из эмбеддинга запроса; блобы
+                    # несовпадающей размерности (смена модели) пропускаются.
+                    dim = len(query_result.embedding)
+                    valid_blobs: list[bytes] = []
+                    valid_idx: list[int] = []
+                    for idx, blob in zip(idx_map, blobs):
+                        if len(blob) == dim * 4:
+                            valid_blobs.append(blob)
+                            valid_idx.append(idx)
+                        else:
+                            logger.warning(
+                                "Пропущен эмбеддинг памяти с размерностью %s, ожидается %s",
+                                len(blob) // 4,
+                                dim,
+                            )
+                    if not valid_blobs:
+                        for m in ranked:
+                            m["_final_score"] = 0.0
+                        ranked.sort(key=lambda m: m["_final_score"], reverse=True)
+                    else:
+                        scores = cosine_scores_matrix(valid_blobs, query_result.embedding, dim)
+                        for idx, sim in zip(valid_idx, scores):
+                            memory = ranked[idx]
+                            memory["semantic_score"] = round(max(0.0, sim), 4)
+                            importance_norm = float(memory.get("importance") or 1) / 5.0
+                            memory["_final_score"] = 0.7 * max(0.0, sim) + 0.3 * importance_norm
+                        for m in ranked:
+                            if "_final_score" not in m:
+                                m["_final_score"] = 0.0
+                        ranked.sort(key=lambda m: m["_final_score"], reverse=True)
                 else:
                     # Fallback для старых записей без embedding_blob — считаем на лету
                     # и дописываем кэш в БД.

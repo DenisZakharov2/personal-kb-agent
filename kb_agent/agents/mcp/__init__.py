@@ -20,15 +20,23 @@ from kb_agent.agents.mcp import (
 )
 from kb_agent.agents.mcp.helpers import _error_result, _ok_text, _wrap_untrusted_note
 from kb_agent.agents.mcp.prompts import (
+    get_prompt,
+    list_prompts,
+    register_prompts_handlers,
+)
+from kb_agent.agents.mcp.prompts import (
     get_prompt as _get_prompt,
 )
 from kb_agent.agents.mcp.prompts import (
     list_prompts as _list_prompts,
 )
-from kb_agent.agents.mcp.prompts import (
-    register_prompts_handlers,
-)
 from kb_agent.agents.mcp.registry import REGISTRY, ToolSpec, ToolTier, register_tool
+from kb_agent.agents.mcp.resources import (
+    list_resource_templates,
+    list_resources,
+    read_resource,
+    register_resources_handlers,
+)
 from kb_agent.agents.mcp.resources import (
     list_resource_templates as _list_resource_templates,
 )
@@ -37,9 +45,6 @@ from kb_agent.agents.mcp.resources import (
 )
 from kb_agent.agents.mcp.resources import (
     read_resource as _read_resource,
-)
-from kb_agent.agents.mcp.resources import (
-    register_resources_handlers,
 )
 from kb_agent.agents.mcp.runtime import _Runtime, reset_runtime
 from kb_agent.agents.mcp.server import app, handle_call_tool, handle_list_tools, main
