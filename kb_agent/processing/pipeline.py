@@ -235,9 +235,7 @@ class Pipeline:
                     p_report = p_engine.scan()
                     proactive_created = len(p_report.created_insights)
                     if proactive_created:
-                        logger.info(
-                            "Сформировано проактивных авто-инсайтов: %s", proactive_created
-                        )
+                        logger.info("Сформировано проактивных авто-инсайтов: %s", proactive_created)
         except Exception as exc:  # noqa: BLE001
             logger.warning("Сканирование проактивных авто-инсайтов пропущено: %s", exc)
 

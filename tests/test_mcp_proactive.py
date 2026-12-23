@@ -33,6 +33,7 @@ def _ensure_mcp_stub() -> None:
         return
     try:
         import mcp.types  # noqa: F401
+
         return
     except ImportError:
         pass

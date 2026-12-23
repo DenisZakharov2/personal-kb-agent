@@ -337,7 +337,7 @@ def _build_proactive_insights_section(
     insights = state.proactive.list_unread_insights(
         limit=5,
         include_private=False,
-        excluded_source_fn=llm.is_source_excluded,
+        excluded_source_fn=getattr(llm, "is_source_excluded", lambda source_id: False),
     )
     if not insights:
         return ""

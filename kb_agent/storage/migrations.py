@@ -307,6 +307,7 @@ def _migrate_v39_proactive_insights(conn: sqlite3.Connection) -> None:
     Выполняется атомарно в BEGIN IMMEDIATE + SAVEPOINT. Идемпотентна.
     """
     from pathlib import Path as _Path
+
     from kb_agent.storage.db import backup_before_migration
 
     db_row = conn.execute("PRAGMA database_list").fetchone()

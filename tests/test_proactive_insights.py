@@ -29,7 +29,7 @@ from kb_agent.config import AppConfig
 from kb_agent.core.digest import _build_proactive_insights_section
 from kb_agent.core.proactive_insights import ProactiveInsightEngine
 from kb_agent.core.vector_math import pack_vector
-from kb_agent.storage.migrations import SCHEMA_VERSION, _SCHEMA, init_schema
+from kb_agent.storage.migrations import _SCHEMA, SCHEMA_VERSION, init_schema
 from kb_agent.storage.proactive import effective_cooldown_days
 from kb_agent.storage.state import StateManager
 
@@ -103,8 +103,17 @@ def _insert_note(
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
         """,
         (
-            note_id, title, topic, tags, source_id, content,
-            key_claims, confidence, is_private, ts, ts,
+            note_id,
+            title,
+            topic,
+            tags,
+            source_id,
+            content,
+            key_claims,
+            confidence,
+            is_private,
+            ts,
+            ts,
         ),
     )
     if embedding is not None:
@@ -438,9 +447,9 @@ class TestProactiveInsightsV070(unittest.TestCase):
 
         # Проверка фильтрации enabled_triggers: оставляем только blind_spot_risk
         self.state.proactive.configure_settings(enabled_triggers=["blind_spot_risk"])
-        dry_only = ProactiveInsightEngine(
-            self.config, self.state, llm, embedding_engine=emb
-        ).scan(dry_run=True)
+        dry_only = ProactiveInsightEngine(self.config, self.state, llm, embedding_engine=emb).scan(
+            dry_run=True
+        )
         self.assertEqual(
             [c["trigger_type"] for c in dry_only.dry_run_candidates],
             ["blind_spot_risk"],
@@ -552,7 +561,7 @@ class TestProactiveInsightsV070(unittest.TestCase):
         self.assertEqual(len(report.created_insights), 0)
         self.assertEqual(report.skipped_reasons.get("invalid_citations"), 1)
         # Проверяем, что заметка передавалась в LLM обёрнутой в <untrusted_note>
-        self.assertIn("<untrusted_note id=\"real_1\"", llm_bad.calls[0][1]["content"])
+        self.assertIn('<untrusted_note id="real_1"', llm_bad.calls[0][1]["content"])
 
     # 7. Интеграция в дайджест
     def test_digest_section_respects_channel_setting(self) -> None:

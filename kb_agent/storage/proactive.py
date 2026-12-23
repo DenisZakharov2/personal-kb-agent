@@ -131,9 +131,7 @@ def build_project_embedding_text(project: dict[str, Any]) -> str:
     questions = _parse_json_list(
         project.get("open_questions") or project.get("open_questions_json")
     )
-    constraints = _parse_json_list(
-        project.get("constraints") or project.get("constraints_json")
-    )
+    constraints = _parse_json_list(project.get("constraints") or project.get("constraints_json"))
     entities = _parse_json_list(project.get("key_entities") or project.get("key_entities_json"))
     if approach:
         parts.append(f"Выбранный путь: {'; '.join(approach)}.")
@@ -300,10 +298,9 @@ class ProactiveRepository:
         )
         now = _utc_now_iso()
 
-        with self._db.transaction() as tx:
-            with self._db.savepoint("sp_proactive_settings"):
-                tx.execute(
-                    """
+        with self._db.transaction() as tx, self._db.savepoint("sp_proactive_settings"):
+            tx.execute(
+                """
                     UPDATE proactive_settings
                     SET enabled = ?,
                         preset = ?,
@@ -318,20 +315,20 @@ class ProactiveRepository:
                         updated_at = ?
                     WHERE id = 1
                     """,
-                    (
-                        enabled,
-                        new_preset,
-                        json.dumps(channels, ensure_ascii=False),
-                        json.dumps(triggers, ensure_ascii=False),
-                        threshold,
-                        per_day,
-                        per_week,
-                        cooldown,
-                        window,
-                        onboarded,
-                        now,
-                    ),
-                )
+                (
+                    enabled,
+                    new_preset,
+                    json.dumps(channels, ensure_ascii=False),
+                    json.dumps(triggers, ensure_ascii=False),
+                    threshold,
+                    per_day,
+                    per_week,
+                    cooldown,
+                    window,
+                    onboarded,
+                    now,
+                ),
+            )
         return self.get_settings()
 
     # ---------------------------------------------------------------- projects
@@ -405,16 +402,13 @@ class ProactiveRepository:
         entities_val = _clean_str_list(key_entities)
         topics_val = _clean_str_list(related_topics)
 
-        with self._db.transaction() as tx:
-            with self._db.savepoint("sp_upsert_project"):
-                if existing:
-                    blob = (
-                        embedding_blob
-                        if embedding_blob is not None
-                        else existing.get("embedding_blob")
-                    )
-                    tx.execute(
-                        """
+        with self._db.transaction() as tx, self._db.savepoint("sp_upsert_project"):
+            if existing:
+                blob = (
+                    embedding_blob if embedding_blob is not None else existing.get("embedding_blob")
+                )
+                tx.execute(
+                    """
                         UPDATE project_contexts
                         SET title = ?,
                             goal = ?,
@@ -432,27 +426,27 @@ class ProactiveRepository:
                             updated_at = ?
                         WHERE project_id = ?
                         """,
-                        (
-                            title.strip(),
-                            goal.strip(),
-                            json.dumps(approach_val, ensure_ascii=False),
-                            json.dumps(risks_val, ensure_ascii=False),
-                            json.dumps(questions_val, ensure_ascii=False),
-                            json.dumps(constraints_val, ensure_ascii=False),
-                            json.dumps(entities_val, ensure_ascii=False),
-                            json.dumps(topics_val, ensure_ascii=False),
-                            blob,
-                            status,
-                            int(priority),
-                            sensitivity_threshold,
-                            cooldown_days,
-                            now,
-                            project_id,
-                        ),
-                    )
-                else:
-                    tx.execute(
-                        """
+                    (
+                        title.strip(),
+                        goal.strip(),
+                        json.dumps(approach_val, ensure_ascii=False),
+                        json.dumps(risks_val, ensure_ascii=False),
+                        json.dumps(questions_val, ensure_ascii=False),
+                        json.dumps(constraints_val, ensure_ascii=False),
+                        json.dumps(entities_val, ensure_ascii=False),
+                        json.dumps(topics_val, ensure_ascii=False),
+                        blob,
+                        status,
+                        int(priority),
+                        sensitivity_threshold,
+                        cooldown_days,
+                        now,
+                        project_id,
+                    ),
+                )
+            else:
+                tx.execute(
+                    """
                         INSERT INTO project_contexts (
                             project_id, slug, title, goal,
                             chosen_approach_json, known_risks_json,
@@ -463,26 +457,26 @@ class ProactiveRepository:
                             created_at, updated_at
                         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
-                        (
-                            project_id,
-                            clean_slug,
-                            title.strip(),
-                            goal.strip(),
-                            json.dumps(approach_val, ensure_ascii=False),
-                            json.dumps(risks_val, ensure_ascii=False),
-                            json.dumps(questions_val, ensure_ascii=False),
-                            json.dumps(constraints_val, ensure_ascii=False),
-                            json.dumps(entities_val, ensure_ascii=False),
-                            json.dumps(topics_val, ensure_ascii=False),
-                            embedding_blob,
-                            status,
-                            int(priority),
-                            sensitivity_threshold,
-                            cooldown_days,
-                            now,
-                            now,
-                        ),
-                    )
+                    (
+                        project_id,
+                        clean_slug,
+                        title.strip(),
+                        goal.strip(),
+                        json.dumps(approach_val, ensure_ascii=False),
+                        json.dumps(risks_val, ensure_ascii=False),
+                        json.dumps(questions_val, ensure_ascii=False),
+                        json.dumps(constraints_val, ensure_ascii=False),
+                        json.dumps(entities_val, ensure_ascii=False),
+                        json.dumps(topics_val, ensure_ascii=False),
+                        embedding_blob,
+                        status,
+                        int(priority),
+                        sensitivity_threshold,
+                        cooldown_days,
+                        now,
+                        now,
+                    ),
+                )
         result = self.get_project_by_slug(clean_slug)
         assert result is not None
         return result
@@ -526,12 +520,11 @@ class ProactiveRepository:
             raise ValueError(f"Недопустимый статус проекта: {status}")
         clean_slug = slugify(slug) or slug.strip().lower()
         now = _utc_now_iso()
-        with self._db.transaction() as tx:
-            with self._db.savepoint("sp_project_status"):
-                cur = tx.execute(
-                    "UPDATE project_contexts SET status = ?, updated_at = ? WHERE slug = ?",
-                    (status, now, clean_slug),
-                )
+        with self._db.transaction() as tx, self._db.savepoint("sp_project_status"):
+            cur = tx.execute(
+                "UPDATE project_contexts SET status = ?, updated_at = ? WHERE slug = ?",
+                (status, now, clean_slug),
+            )
         return cur.rowcount > 0
 
     def seed_projects_from_goals(self, goals: list[str]) -> int:
@@ -676,10 +669,9 @@ class ProactiveRepository:
         state = self.get_trigger_state(project_id, trigger_type)
         eff_min = float(state["effective_min_score"])
 
-        with self._db.transaction() as tx:
-            with self._db.savepoint("sp_create_insight"):
-                tx.execute(
-                    """
+        with self._db.transaction() as tx, self._db.savepoint("sp_create_insight"):
+            tx.execute(
+                """
                     INSERT INTO proactive_insights (
                         insight_id, project_id, trigger_type, severity,
                         title, statement, project_impact, recommended_action,
@@ -688,27 +680,27 @@ class ProactiveRepository:
                         status, shown_count, created_at, updated_at
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unread', 0, ?, ?)
                     """,
-                    (
-                        insight_id,
-                        project_id,
-                        trigger_type,
-                        severity,
-                        title[:120],
-                        statement[:600],
-                        project_impact[:500],
-                        recommended_action[:300],
-                        json.dumps(evidence_note_ids, ensure_ascii=False),
-                        evidence_fingerprint,
-                        embedding_blob,
-                        float(trigger_score),
-                        float(novelty_score),
-                        float(utility_score),
-                        now,
-                        now,
-                    ),
-                )
-                tx.execute(
-                    """
+                (
+                    insight_id,
+                    project_id,
+                    trigger_type,
+                    severity,
+                    title[:120],
+                    statement[:600],
+                    project_impact[:500],
+                    recommended_action[:300],
+                    json.dumps(evidence_note_ids, ensure_ascii=False),
+                    evidence_fingerprint,
+                    embedding_blob,
+                    float(trigger_score),
+                    float(novelty_score),
+                    float(utility_score),
+                    now,
+                    now,
+                ),
+            )
+            tx.execute(
+                """
                     INSERT INTO proactive_trigger_state (
                         project_id, trigger_type, last_fired_at, last_scanned_note_at,
                         consecutive_dismissals, effective_min_score
@@ -720,14 +712,14 @@ class ProactiveRepository:
                             proactive_trigger_state.last_scanned_note_at
                         )
                     """,
-                    (
-                        project_id,
-                        trigger_type,
-                        now,
-                        last_scanned_note_at or now,
-                        eff_min,
-                    ),
-                )
+                (
+                    project_id,
+                    trigger_type,
+                    now,
+                    last_scanned_note_at or now,
+                    eff_min,
+                ),
+            )
         result = self.get_insight(insight_id)
         assert result is not None
         return result
@@ -846,7 +838,7 @@ class ProactiveRepository:
             SELECT pi.*, pc.slug AS project_slug, pc.title AS project_title
             FROM proactive_insights pi
             JOIN project_contexts pc ON pc.project_id = pi.project_id
-            WHERE {' AND '.join(clauses)}
+            WHERE {" AND ".join(clauses)}
             ORDER BY
                 CASE pi.severity WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END,
                 pi.utility_score DESC,
@@ -895,7 +887,7 @@ class ProactiveRepository:
             SELECT pi.*, pc.slug AS project_slug, pc.title AS project_title
             FROM proactive_insights pi
             JOIN project_contexts pc ON pc.project_id = pi.project_id
-            WHERE {' AND '.join(clauses)}
+            WHERE {" AND ".join(clauses)}
             ORDER BY
                 CASE pi.severity WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END,
                 pi.utility_score DESC,
@@ -921,11 +913,10 @@ class ProactiveRepository:
             return 0
         now = _utc_now_iso()
         updated = 0
-        with self._db.transaction() as tx:
-            with self._db.savepoint("sp_mark_shown"):
-                for iid in insight_ids:
-                    cur = tx.execute(
-                        """
+        with self._db.transaction() as tx, self._db.savepoint("sp_mark_shown"):
+            for iid in insight_ids:
+                cur = tx.execute(
+                    """
                         UPDATE proactive_insights
                         SET shown_count = shown_count + 1,
                             status = CASE
@@ -938,9 +929,9 @@ class ProactiveRepository:
                             updated_at = ?
                         WHERE insight_id = ?
                         """,
-                        (now, iid),
-                    )
-                    updated += cur.rowcount
+                    (now, iid),
+                )
+                updated += cur.rowcount
         return updated
 
     def ack_insight(
@@ -995,10 +986,9 @@ class ProactiveRepository:
             new_score = cur_score
             new_dismissals = cur_dismissals
 
-        with self._db.transaction() as tx:
-            with self._db.savepoint("sp_ack_insight"):
-                tx.execute(
-                    """
+        with self._db.transaction() as tx, self._db.savepoint("sp_ack_insight"):
+            tx.execute(
+                """
                     UPDATE proactive_insights
                     SET status = ?,
                         snooze_until = ?,
@@ -1006,10 +996,10 @@ class ProactiveRepository:
                         updated_at = ?
                     WHERE insight_id = ?
                     """,
-                    (status, snooze_until, user_note, now, insight_id),
-                )
-                tx.execute(
-                    """
+                (status, snooze_until, user_note, now, insight_id),
+            )
+            tx.execute(
+                """
                     INSERT INTO proactive_trigger_state (
                         project_id, trigger_type, last_fired_at, last_scanned_note_at,
                         consecutive_dismissals, effective_min_score
@@ -1018,15 +1008,15 @@ class ProactiveRepository:
                         consecutive_dismissals = excluded.consecutive_dismissals,
                         effective_min_score = excluded.effective_min_score
                     """,
-                    (
-                        project_id,
-                        trigger_type,
-                        trigger_state.get("last_fired_at"),
-                        trigger_state.get("last_scanned_note_at"),
-                        new_dismissals,
-                        new_score,
-                    ),
-                )
+                (
+                    project_id,
+                    trigger_type,
+                    trigger_state.get("last_fired_at"),
+                    trigger_state.get("last_scanned_note_at"),
+                    new_dismissals,
+                    new_score,
+                ),
+            )
 
         updated_insight = self.get_insight(insight_id, include_private=True)
         assert updated_insight is not None

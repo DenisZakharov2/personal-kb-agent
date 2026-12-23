@@ -189,9 +189,7 @@ def _compute_trigger_score(
     mean_rel = sum(relevances) / len(relevances) if relevances else 0.0
     unique_sources = len({str(n.get("source_id") or n.get("note_id")) for n in notes})
     source_div = min(1.0, unique_sources / 3.0)
-    confs = [
-        float(n["confidence"]) if n.get("confidence") is not None else 0.65 for n in notes
-    ]
+    confs = [float(n["confidence"]) if n.get("confidence") is not None else 0.65 for n in notes]
     mean_conf = sum(confs) / len(confs) if confs else 0.65
 
     ages: list[float] = []
@@ -334,9 +332,12 @@ class ProactiveInsightEngine:
         notes: list[dict[str, Any]] = []
         for r in rows:
             sid = r["source_id"]
-            if self.llm is not None and hasattr(self.llm, "is_source_excluded"):
-                if self.llm.is_source_excluded(sid):
-                    continue
+            if (
+                self.llm is not None
+                and hasattr(self.llm, "is_source_excluded")
+                and self.llm.is_source_excluded(sid)
+            ):
+                continue
             notes.append(
                 {
                     "note_id": str(r["note_id"]),
@@ -368,8 +369,8 @@ class ProactiveInsightEngine:
             ).fetchall()
             for r in rows:
                 mapping.setdefault(str(r["note_id"]), set()).add(str(r["ename"]).strip())
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Не удалось загрузить сущности для карты проекто-сущность: %s", exc)
 
         try:
             alias_rows = conn.execute(
@@ -381,8 +382,8 @@ class ProactiveInsightEngine:
             ).fetchall()
             for r in alias_rows:
                 mapping.setdefault(str(r["note_id"]), set()).add(str(r["aname"]).strip())
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Не удалось загрузить aliases для карты проекто-сущность: %s", exc)
         return mapping
 
     def _load_contradiction_links(self) -> list[tuple[str, str]]:
@@ -772,7 +773,12 @@ class ProactiveInsightEngine:
             q_blob = self._embed_text_blob(q_text)
             fts_ids = self._fts_matching_ids(q_text) if q_blob is None else set()
 
-            def _matches(note: dict[str, Any]) -> float:
+            def _matches(
+                note: dict[str, Any],
+                q_blob: bytes | None = q_blob,
+                fts_ids: set[str] = fts_ids,
+                q_text: str = q_text,
+            ) -> float:
                 cos = _cosine_blobs(note.get("embedding_blob"), q_blob)
                 if cos is not None:
                     return cos if cos >= 0.70 else 0.0
@@ -952,9 +958,7 @@ class ProactiveInsightEngine:
                     max_sim = max(scores)
         else:
             # Fallback без эмбеддингов: сравнение по лексическому сходству с инсайтами за 60 дн.
-            past = self.state.proactive.list_insights(
-                status="all", limit=50, include_private=True
-            )
+            past = self.state.proactive.list_insights(status="all", limit=50, include_private=True)
             for item in past:
                 if item["project_id"] != project_id:
                     continue
@@ -1016,9 +1020,7 @@ class ProactiveInsightEngine:
 
         entities_map = self._load_note_entities_map()
         contradictions = (
-            self._load_contradiction_links()
-            if "decision_contradiction" in enabled_triggers
-            else []
+            self._load_contradiction_links() if "decision_contradiction" in enabled_triggers else []
         )
 
         candidates: list[TriggerCandidate] = []

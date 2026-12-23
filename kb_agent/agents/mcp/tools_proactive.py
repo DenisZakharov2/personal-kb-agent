@@ -210,9 +210,7 @@ def kb_configure_proactive_insights_handler(
     tier=ToolTier.READ_ONLY,
     input_model=PullProactiveInsightsInput,
 )
-def kb_pull_proactive_insights_handler(
-    _ctx: Any, args: PullProactiveInsightsInput
-) -> Any:
+def kb_pull_proactive_insights_handler(_ctx: Any, args: PullProactiveInsightsInput) -> Any:
     config, state, llm = _get_env()
     settings = state.proactive.get_settings()
     global_on = getattr(config, "proactive_insights_enabled", True)
@@ -286,9 +284,7 @@ def kb_ack_insight_handler(_ctx: Any, args: AckInsightInput) -> Any:
     tier=ToolTier.DIRECT_WRITE,
     input_model=UpsertProjectContextInput,
 )
-def kb_upsert_project_context_handler(
-    _ctx: Any, args: UpsertProjectContextInput
-) -> Any:
+def kb_upsert_project_context_handler(_ctx: Any, args: UpsertProjectContextInput) -> Any:
     config, state, _llm = _get_env()
     emb_blob: bytes | None = None
     try:
@@ -307,7 +303,7 @@ def kb_upsert_project_context_handler(
             )
             res = emb_engine.embed(text, is_query=False)
             if res is not None and getattr(res, "vector", None):
-                emb_blob = pack_vector(res.vector)
+                emb_blob = pack_vector(getattr(res, "vector"))  # noqa: B009
     except Exception:  # noqa: BLE001
         emb_blob = None
 

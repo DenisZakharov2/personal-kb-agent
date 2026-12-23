@@ -208,6 +208,24 @@ def interview_periodic() -> None:
     )
 
 
+def _safe_ask(interview: InterviewManager, question: str, default: str) -> str:
+    """Безопасный опрос пользователя при онбординге.
+
+    В неинтерактивном режиме (CI, тесты, без stdin) ``rich.Prompt.ask`` может
+    выбросить ``Abort``/``EOFError``. Онбординг не должен ронять
+    ``interview init`` — в таком случае используется ``default``.
+    """
+    try:
+        result = interview.ask(question, default=default)
+        return result or default
+    except Exception:  # noqa: BLE001 — онбординг — необязательный шаг
+        logger.debug(
+            "Онбординг проактивных инсайтов: неинтерактивный ввод, default=%s",
+            default,
+        )
+        return default
+
+
 def _configure_proactive_onboarding(
     interview: InterviewManager,
     state: StateManager,
@@ -216,9 +234,10 @@ def _configure_proactive_onboarding(
     from kb_agent.storage.proactive import DEFAULT_CHANNELS, VALID_CHANNELS, VALID_PRESETS
 
     typer.echo("\n--- Настройка проактивных авто-инсайтов (v0.7.0) ---")
-    preset_raw = interview.ask(
+    preset_raw = _safe_ask(
+        interview,
         "Режим авто-инсайтов (off / quiet / balanced / research)",
-        default="balanced",
+        "balanced",
     )
     preset = (preset_raw or "balanced").strip().lower()
     if preset not in VALID_PRESETS:
@@ -226,9 +245,10 @@ def _configure_proactive_onboarding(
 
     channels = list(DEFAULT_CHANNELS)
     if preset != "off":
-        channels_raw = interview.ask(
+        channels_raw = _safe_ask(
+            interview,
             "Каналы доставки (mcp_session_start, digest, webui, manual_only)",
-            default=",".join(DEFAULT_CHANNELS),
+            ",".join(DEFAULT_CHANNELS),
         )
         parsed = [c.strip() for c in (channels_raw or "").split(",") if c.strip() in VALID_CHANNELS]
         if parsed:

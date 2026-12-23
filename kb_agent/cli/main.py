@@ -33,12 +33,12 @@ from kb_agent.cli.commands.ask import (
     search_command,
     update_app,
 )
-from kb_agent.cli.commands.insights import insights_app, projects_app
 from kb_agent.cli.commands.capture import capture_command
 from kb_agent.cli.commands.confirm import confirm_command
 from kb_agent.cli.commands.feedback import app as feedback_app
 from kb_agent.cli.commands.flashcards import flashcards_app
 from kb_agent.cli.commands.graph_dedup import graph_deduplicate_command
+from kb_agent.cli.commands.insights import insights_app, projects_app
 from kb_agent.cli.commands.interview import app as interview_app
 from kb_agent.cli.commands.merge import merge_command
 from kb_agent.cli.commands.pending import pending_command

@@ -26,6 +26,28 @@ insights_app = typer.Typer(
 )
 projects_app = typer.Typer(help="Управление активными проектами для проактивных инсайтов")
 
+# Значения по умолчанию для списочных опций ``projects add`` вынесены на
+# уровень модуля, чтобы не вызывать ruff B008 (вызов ``typer.Option()``
+# прямо в значении по умолчанию параметра функции).
+_PROJECT_APPROACH = typer.Option(
+    None, "--approach", help="Выбранный путь / стек (можно указать несколько раз)"
+)
+_PROJECT_RISK = typer.Option(
+    None, "--risk", help="Известный риск / проблема (можно указать несколько раз)"
+)
+_PROJECT_QUESTION = typer.Option(
+    None, "--question", help="Открытый вопрос проекта (можно указать несколько раз)"
+)
+_PROJECT_CONSTRAINT = typer.Option(
+    None, "--constraint", help="Жёсткое ограничение (можно указать несколько раз)"
+)
+_PROJECT_ENTITY = typer.Option(
+    None, "--entity", help="Ключевая сущность (можно указать несколько раз)"
+)
+_PROJECT_TOPIC = typer.Option(
+    None, "--topic", help="Связанная тема проекта (можно указать несколько раз)"
+)
+
 
 @insights_app.callback()
 def insights_root(
@@ -205,29 +227,24 @@ def projects_add(
     slug: str = typer.Option(..., "--slug", help="Уникальный slug проекта"),
     title: str = typer.Option(..., "--title", help="Название проекта"),
     goal: str = typer.Option(..., "--goal", help="Цель проекта"),
-    approach: list[str] = typer.Option(
-        [], "--approach", help="Выбранный путь / стек (можно указать несколько раз)"
-    ),
-    risk: list[str] = typer.Option(
-        [], "--risk", help="Известный риск / проблема (можно указать несколько раз)"
-    ),
-    question: list[str] = typer.Option(
-        [], "--question", help="Открытый вопрос проекта (можно указать несколько раз)"
-    ),
-    constraint: list[str] = typer.Option(
-        [], "--constraint", help="Жёсткое ограничение (можно указать несколько раз)"
-    ),
-    entity: list[str] = typer.Option(
-        [], "--entity", help="Ключевая сущность (можно указать несколько раз)"
-    ),
-    topic: list[str] = typer.Option(
-        [], "--topic", help="Связанная тема проекта (можно указать несколько раз)"
-    ),
+    approach: list[str] | None = _PROJECT_APPROACH,
+    risk: list[str] | None = _PROJECT_RISK,
+    question: list[str] | None = _PROJECT_QUESTION,
+    constraint: list[str] | None = _PROJECT_CONSTRAINT,
+    entity: list[str] | None = _PROJECT_ENTITY,
+    topic: list[str] | None = _PROJECT_TOPIC,
     priority: int = typer.Option(2, "--priority", min=1, max=3, help="Приоритет (1..3)"),
     json_output: bool = typer.Option(False, "--json", "-j", help="Вывести результат в JSON"),
 ) -> None:
     """Создать или обновить контекст проекта."""
     config = load_config()
+    # Опции Typer со значением None при отсутствии ввода — нормализуем в пустые списки.
+    approach = approach or []
+    risk = risk or []
+    question = question or []
+    constraint = constraint or []
+    entity = entity or []
+    topic = topic or []
     state = StateManager(config.db_file)
     try:
         state.init_db()

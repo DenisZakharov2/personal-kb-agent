@@ -79,9 +79,7 @@ def index(request: Request, q: str = Query(default="")) -> Any:
         p_settings = state_obj.proactive.get_settings()
         if p_settings["enabled"] and "webui" in p_settings["delivery_channels"]:
             unread_cnt = len(state_obj.proactive.list_unread_insights(limit=20))
-            insights_badge = (
-                f' · <a href="/insights"><strong>Инсайты ({unread_cnt})</strong></a>'
-            )
+            insights_badge = f' · <a href="/insights"><strong>Инсайты ({unread_cnt})</strong></a>'
     finally:
         state_obj.close()
 
@@ -251,11 +249,11 @@ def insights_page(request: Request) -> Any:
             f"<p><strong>Влияние:</strong> {imp}</p>"
             f"<p><strong>Шаг:</strong> {act}</p>"
             "<div class='feedback-widget'>"
-            f'<button onclick="ackInsight(\'{iid}\',\'useful\')">Полезно</button>'
-            f'<button onclick="ackInsight(\'{iid}\',\'already_known\')">Уже знаю</button>'
-            f'<button class="reject" onclick="ackInsight(\'{iid}\',\'irrelevant\')">'
+            f"<button onclick=\"ackInsight('{iid}','useful')\">Полезно</button>"
+            f"<button onclick=\"ackInsight('{iid}','already_known')\">Уже знаю</button>"
+            f"<button class=\"reject\" onclick=\"ackInsight('{iid}','irrelevant')\">"
             "Неактуально</button>"
-            f'<button onclick="ackInsight(\'{iid}\',\'snoozed\')">Отложить на 7 дней</button>'
+            f"<button onclick=\"ackInsight('{iid}','snoozed')\">Отложить на 7 дней</button>"
             "</div></div>"
         )
 
