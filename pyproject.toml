@@ -1,6 +1,6 @@
 [project]
 name = "personal-kb-agent"
-version = "0.7.0"
+version = "0.7.2"
 description = "Второй мозг — локальный ИИ-агент для базы знаний в Obsidian: сбор из Telegram, YouTube, RSS, веба, email, X и локальных файлов, гибридный поиск, граф знаний и MCP 2.0"
 readme = "README.md"
 requires-python = ">=3.10"

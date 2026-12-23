@@ -5,6 +5,15 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект следует [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.7.2] - 2026-12-23
+
+### Исправления из аудита v0.7.1 (блоки 1–5)
+- **Тесты:** `tests/test_v071_proactive_fixes.py` и `tests/test_v071_webui_fixes.py` — регрессионные тесты на `_embed_text_blob` (embedding/vector/res), `_load_note_entities_map` (JOIN e.id + aliases), `_maybe_seed_from_profile` (user.goal), `upsert_project` (None/[]/сброс embedding_blob), `ack_insight(include_private=False)`, приватность `/api/graph`, формы CSRF+revision, `note_page` без `&lt;br&gt;`, CSP nonce, `is_loopback_host("0.0.0.0") is False`.
+- **CI:** `check_versions_sync.py` добавлен в `ci.yml` и `quality.yml`; `sync-check` проверяет все 10 промптов.
+- **P2-9:** `datetime(created_at)` вместо строкового сравнения дат в `proactive.py`.
+- **L1:** лингвистические исправления (карта «проект–сущность», кодирует текст, existen → существуют, graza → графа, и back → и обратно, Дата digest, многшаговых, Найдённые, код-фесами, на_confirm, sources-page, со состоянием, базы знаний ТГК, письмо или закладку); CHANGELOG v0.4.1; `youtube-transcripts.md`; синхрония `summarize_prompt.md` config↔resources.
+- **D1:** `AGENTS.md` (Web UI интерактивный, новые MCP-инструменты v0.7.0), `SECURITY.md` (версия 0.7.x), `README.md` (`capture url` → `capture`, имя MCP-сервера `kb-agent`), `.cursorignore`.
+
 ## [0.7.0] - 2026-12-22
 
 ### Проактивные авто-инсайты (Proactive Insight Engine)
