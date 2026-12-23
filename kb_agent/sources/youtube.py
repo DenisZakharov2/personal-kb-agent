@@ -295,7 +295,7 @@ def _collect_one_channel(
         title = v.get("title", "Без названия") or "Без названия"
         raw_text = v.get("description", "") or ""
 
-        # Проверка на déjà vu (по external_id) ДО скачивания субтитров
+        # Проверка на дубликаты (по external_id) ДО скачивания субтитров
         if state.is_processed(external_id):
             skipped_for_channel += 1
             continue

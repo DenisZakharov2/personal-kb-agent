@@ -258,7 +258,7 @@ def _collect_one_channel(
                 logger.info("  Пропущен как спам (%s): %s", external_id, spam_reason)
             continue
 
-        # Проверка на déjà vu в raw_queue (по external_id)
+        # Проверка на дубликаты в raw_queue (по external_id)
         if state.is_processed(external_id):
             existing_for_channel += 1
             continue

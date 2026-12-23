@@ -182,7 +182,7 @@ class TestRedaction:
         state.init_db()
         state.index_note(
             note_id="note_redact",
-            title="Для реdaction",
+            title="Для redaction",
             tags="",
             topic="",
             content="Контент",

@@ -96,7 +96,7 @@ app.command(name="confirm", help="Подтвердить и применить p
 app.command(name="pending", help="Показать список pending-запросов write-операций")(pending_command)
 app.command(
     name="sync",
-    help="Двусторонняя синхронизация с Obsidian Vault (Трек D1)",
+    help="Двусторонняя синхронизация с Obsidian Vault",
 )(sync_command)
 
 # Группа graph (Трек D3).
@@ -104,7 +104,7 @@ graph_app = typer.Typer(help="Работа с графом знаний")
 graph_app.command(name="deduplicate", help="Нормализация и слияние дублей сущностей")(
     graph_deduplicate_command
 )
-app.add_typer(graph_app, name="graph", help="Работа с графом знаний (Трек D3)")
+app.add_typer(graph_app, name="graph", help="Работа с графом знаний")
 
 # Подключаем отдельные команды Этапа 3
 app.command(name="ask", help="Задать вопрос базе знаний и получить ответ со ссылками на заметки")(
@@ -135,11 +135,11 @@ app.command(
 # Быстрый захват контента (Трек D4).
 app.command(
     name="capture",
-    help="Быстрый захват URL, файла или текста в raw_queue (Трек D4)",
+    help="Быстрый захват URL, файла или текста в raw_queue",
 )(capture_command)
 
 # Карточки повторения / Active Recall (Трек D5).
-app.add_typer(flashcards_app, name="flashcards", help="Экспорт карточек повторения (Трек D5)")
+app.add_typer(flashcards_app, name="flashcards", help="Экспорт карточек повторения")
 
 
 # Команда MCP-сервера (Этап 4 + Трек C5: Streamable HTTP).

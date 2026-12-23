@@ -263,7 +263,7 @@ class AppConfig(BaseModel):
     )
     redact_sources: str = Field(
         default="",
-        description="Список source_id для редакции через запятую (исключаются из отправки внешнему LLM)",
+        description="Список source_id для маскирования через запятую (не уходят в LLM)",
     )
 
     # Параметры сбора (из .env / переменных окружения)

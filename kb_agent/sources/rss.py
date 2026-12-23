@@ -95,7 +95,7 @@ def collect_rss_source(
 
         raw_hash = hashlib.sha256((title + raw_text + canonical_url).encode("utf-8")).hexdigest()
 
-        # Déjà vu проверка
+        # Проверка на дубликаты
         if state.is_processed(external_id):
             skipped_count += 1
             continue

@@ -1,4 +1,4 @@
-"""Тесты архивации заметок и génération_log (раздел 9 аудита)."""
+"""Тесты архивации заметок и generation_log (раздел 9 аудита)."""
 
 from __future__ import annotations
 

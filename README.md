@@ -35,7 +35,7 @@ kb-agent ask "Что интересного собралось?"
 | Карточки Anki | `kb-agent flashcards export` |
 | Веб-интерфейс | `kb-agent webui` |
 | Добавить источник | `kb-agent sources add telegram <канал>` |
-| MCP-сервер для ИИ-агентов | `kb-agent mcp` |
+| MCP-сервер для ИИ-агентов | `kb-agent mcp-serve` |
 
 ## Подключение к ИИ-агенту (MCP)
 
@@ -46,7 +46,7 @@ kb-agent ask "Что интересного собралось?"
   "mcpServers": {
     "personal-kb": {
       "command": "kb-agent",
-      "args": ["mcp"]
+      "args": ["mcp-serve"]
     }
   }
 }
