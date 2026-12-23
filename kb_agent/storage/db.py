@@ -62,7 +62,7 @@ class Database:
 
     # ---------------------------------------------------------------- transaction
     def transaction(self) -> _TransactionContext:
-        """Контекстный менеджер ``BEGIN IMMEDIATE`` для многшаговых изменений."""
+        """Контекстный менеджер ``BEGIN IMMEDIATE`` для многошаговых изменений."""
         conn = self.connect()
         return _TransactionContext(conn)
 

@@ -42,7 +42,7 @@ class SummaryData(BaseModel):
     topic: str = Field(default="Общее", description="Одна из тем профиля пользователя")
     entities: list[str] = Field(
         default_factory=list,
-        description="Найдённые сущности (люди, организации, места, концепты)",
+        description="Найденные сущности (люди, организации, места, концепты)",
     )
     key_claims: list[str] = Field(
         default_factory=list,

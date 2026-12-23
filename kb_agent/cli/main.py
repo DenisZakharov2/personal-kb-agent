@@ -237,7 +237,7 @@ app.command(
 )(export_graph_command)
 
 
-# Дата digest и MOC (P1-A, перенесены в kb_agent/cli/commands/digest.py при Трек B4).
+# Команды digest и MOC (P1-A, перенесены в kb_agent/cli/commands/digest.py при Трек B4).
 app.command(
     name="digest",
     help="Сформировать дайджест заметок за период и сохранить в vault/Digests/",

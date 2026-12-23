@@ -1,0 +1,5 @@
+# Каталоги, исключённые из индексации AI-агентами (курсор/Cursor).
+docs/archive/
+docs/history/
+docs/audits/
+scripts/legacy/

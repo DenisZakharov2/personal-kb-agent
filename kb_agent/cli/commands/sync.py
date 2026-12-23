@@ -28,7 +28,7 @@ def sync_command(
         help="Интервал синхронизации в режиме --watch (секунды)",
     ),
 ) -> None:
-    """Синхронизировать Obsidian vault с базой знаний (и back)."""
+    """Синхронизировать Obsidian vault с базой знаний (и обратно)."""
     config = load_config()
     state = StateManager(config.db_file)
     state.init_db()

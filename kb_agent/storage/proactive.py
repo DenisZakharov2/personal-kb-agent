@@ -429,13 +429,17 @@ class ProactiveRepository:
             or key_entities is not None
             or related_topics is not None
         )
-        blob_to_save = embedding_blob
-        if text_fields_changed and embedding_blob is None:
-            blob_to_save = None
 
         with self._db.transaction() as tx, self._db.savepoint("sp_upsert_project"):
             if existing:
-                blob = blob_to_save if blob_to_save is not None else existing.get("embedding_blob")
+                # Явный embedding_blob сохраняется; при изменении текстовых полей
+                # без нового блоба — сбрасываем в None (пересчитается лениво).
+                if embedding_blob is not None:
+                    blob = embedding_blob
+                elif text_fields_changed:
+                    blob = None
+                else:
+                    blob = existing.get("embedding_blob")
                 tx.execute(
                     """
                         UPDATE project_contexts
@@ -633,7 +637,7 @@ class ProactiveRepository:
         urgent_only: bool = False,
     ) -> int:
         since = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        clauses = ["created_at >= ?"]
+        clauses = ["datetime(created_at) >= datetime(?)"]
         params: list[Any] = [since]
         if project_id is not None:
             clauses.append("project_id = ?")
@@ -651,7 +655,7 @@ class ProactiveRepository:
             .execute(
                 """
                 SELECT COUNT(*) AS cnt FROM proactive_insights
-                WHERE project_id = ? AND created_at >= ?
+                WHERE project_id = ? AND datetime(created_at) >= datetime(?)
                 """,
                 (project_id, since),
             )
@@ -666,7 +670,7 @@ class ProactiveRepository:
             .execute(
                 """
                 SELECT embedding_blob FROM proactive_insights
-                WHERE project_id = ? AND created_at >= ? AND embedding_blob IS NOT NULL
+                WHERE project_id = ? AND datetime(created_at) >= datetime(?) AND embedding_blob IS NOT NULL
                 """,
                 (project_id, since),
             )

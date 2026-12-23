@@ -50,6 +50,10 @@ jobs:
         run: |
           python scripts/check_prompts_sync.py
 
+      - name: Check versions sync (pyproject ↔ SKILL.md ↔ CHANGELOG.md)
+        run: |
+          python scripts/check_versions_sync.py
+
       - name: Run pytest
         run: |
           pytest -v --tb=short
@@ -104,12 +108,18 @@ jobs:
       - name: Install package
         run: pip install -e .
 
-      - name: Check config/resources sync
+      - name: Check config/resources sync (all 10 prompts)
         run: |
           python -c "
           from kb_agent.config import get_prompt_text, AppConfig
           config = AppConfig()
-          for prompt in ['agent_prompt.md', 'answer_prompt.md', 'summarize_prompt.md']:
+          for prompt in [
+              'agent_prompt.md', 'agent_prompt_en.md',
+              'answer_prompt.md', 'answer_prompt_en.md',
+              'digest_prompt.md', 'digest_prompt_en.md',
+              'proactive_insight_prompt.md', 'proactive_insight_prompt_en.md',
+              'summarize_prompt.md', 'summarize_prompt_en.md',
+          ]:
               text = get_prompt_text(prompt, config)
               if text is None:
                   print(f'ERROR: Prompt {prompt} not found in resources')

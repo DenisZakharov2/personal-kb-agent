@@ -44,6 +44,9 @@ jobs:
       - name: Check prompts sync (config ↔ resources)
         run: python scripts/check_prompts_sync.py
 
+      - name: Check versions sync (pyproject ↔ SKILL.md ↔ CHANGELOG.md)
+        run: python scripts/check_versions_sync.py
+
       - name: Tests (pytest)
         run: pytest tests/ -q
 

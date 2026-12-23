@@ -6,10 +6,11 @@
 - `kb_agent/sources/` — коллекторы источников (`telegram`, `youtube`, `rss`, `local_files`, `web`, `email`, `x`) и `registry.py` (импорт из Pocket/Obsidian/Notion реализован в `kb_agent/core/import_core.py`).
 - `kb_agent/processing/` — `pipeline.py` (основной конвейер обработки), `llm_client.py` (вызов LLM, circuit breaker, retry, JSON extraction), `privacy.py` (маскировка PII, приватные теги/источники, `is_local_provider`).
 - `kb_agent/storage/` — `state.py` (SQLite WAL + FTS5 + миграции схемы), `vault.py` (Markdown-заметки с YAML frontmatter, атомарная запись), `pending.py` (pending-подтверждения с `BEGIN IMMEDIATE` и `SAVEPOINT`), `catalog.py`.
-- `kb_agent/core/` — `embeddings.py` (E5-префиксы `query:` / `passage:`), `search.py`, `memory.py`, `digest.py`, `insights.py`, `graph.py`, `contradictions.py`, `import_core.py`, `self_improvement.py`, `metrics.py`.
-- `kb_agent/agents/mcp_server.py` — MCP-сервер (stdio JSON-RPC), кэш ML-моделей (`_Runtime`), rate limiter и 3-уровневая модель прав.
+- `kb_agent/core/` — `embeddings.py` (E5-префиксы `query:` / `passage:`), `search.py`, `memory.py`, `digest.py`, `insights.py`, `proactive_insights.py`, `graph.py`, `contradictions.py`, `import_core.py`, `self_improvement.py`, `metrics.py`.
+- `kb_agent/agents/mcp_server.py` — точка входа MCP-сервера (stdio JSON-RPC), реэкспорт пакета `kb_agent.agents.mcp`; 3-уровневая модель прав инструментов.
 - `kb_agent/cli/` — Typer CLI (`kb-agent ...`).
-- `kb_agent/webui/app.py` — опциональный read-only Web UI (`kb-agent webui`).
+- `kb_agent/webui/` — интерактивный Web UI (`kb-agent webui`): Bearer-токен (`KB_WEBUI_TOKEN`), CSRF double-submit, заголовки безопасности (CSP с nonce); API (`/api/graph`, `/api/insights`, `/api/pending`, `/api/notes/{id}/feedback`) и HTML-страницы (`/`, `/notes/{id}`, `/pending`, `/insights`). Приватные заметки исключаются по умолчанию (`include_private=False`).
+- `kb_agent/agents/mcp/` — пакет MCP-ресурсов и инструментов: `resources.py` (реквизиты `kb://moc`, `kb://digests/latest`, `kb://insights/unread`, `kb://notes/{note_id}`, `kb://topics/{topic}`, `kb://projects/{slug}/insights`), `tools_proactive.py`, `tools_memory.py`, `tools_agent_write.py`, `tools_context_pack.py`, `runtime.py` (`_Runtime` кэш), `registry.py`.
 - `kb_agent/utils/` — `net_security.py` (SSRF-защита), `prompt_security.py` (PromptScanner), `logger.py` (SecretFilter), `language.py`, `frontmatter.py`, `stemmer.py`.
 - `config/prompts/` и `kb_agent/resources/prompts/` — зеркалируемые промпты (должны быть идентичны байт-в-байт).
 
@@ -32,7 +33,7 @@ python scripts/check_versions_sync.py
 6. **Транзакции SQLite:** Многошаговые изменения состояния (`PendingManager.confirm_change`, активация версий промптов) выполняются в `BEGIN IMMEDIATE` с `SAVEPOINT` для атомарного отката. Бэкап SQLite выполняется только через `sqlite3.Connection.backup()` или после `PRAGMA wal_checkpoint(TRUNCATE)`.
 7. **Синхронность промптов:** При правке любого файла в `config/prompts/` обязательно обновите копию в `kb_agent/resources/prompts/` и проверьте `python scripts/check_prompts_sync.py`.
 8. **3-уровневая модель MCP-инструментов:**
-   - *Read-only* (доступны сразу): `kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`, `kb_recall`, `kb_semantic_search`, `kb_hybrid_search`, `kb_ask_with_sources`, `kb_get_entity`, `kb_graph_neighbors`, `kb_metrics`.
-   - *Direct write / vault generation* (пишут в память/граф/vault без `confirm`, но с rate limit и проверкой приватности): `kb_remember`, `kb_forget`, `kb_summarize_session`, `kb_detect_contradictions`, `kb_digest`, `kb_moc`, `kb_export_graph`.
+   - *Read-only* (доступны сразу): `kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`, `kb_recall`, `kb_semantic_search`, `kb_hybrid_search`, `kb_ask_with_sources`, `kb_get_entity`, `kb_graph_neighbors`, `kb_metrics`, `kb_pull_proactive_insights`.
+   - *Direct write / vault generation* (пишут в память/граф/vault без `confirm`, но с rate limit и проверкой приватности): `kb_remember`, `kb_forget`, `kb_summarize_session`, `kb_detect_contradictions`, `kb_digest`, `kb_moc`, `kb_export_graph`, `kb_configure_proactive_insights`, `kb_ack_insight`, `kb_upsert_project_context`, `kb_draft_note`, `kb_ingest_url`, `kb_append_to_note`, `kb_link_notes`.
    - *Human-confirmed pending writes* (создают `pending_changes`, применяются только человеком через `kb-agent confirm <id>`): `kb_add_source`, `kb_remove_source`, `kb_enable_source`, `kb_update_profile`, `kb_revert_prompt`, `kb_reject_proposal`, `kb_propose_merge`.
 9. **Безопасность путей:** При чтении локальных файлов запрещены symlink-выходы за корень (`is_relative_to`), а при записи в vault и config — только атомарная запись (`mkstemp` + `fsync` + `os.replace`) внутри разрешённых директорий.

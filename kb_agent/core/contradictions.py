@@ -27,7 +27,7 @@ _SYSTEM_PROMPT = (
 
 
 def _parse_json_array(text: str) -> list:
-    """Парсит JSON-массив из ответа LLM (с код-фесами или вокруг текста)."""
+    """Парсит JSON-массив из ответа LLM (с блоками кода (code fences) или вокруг текста)."""
     raw = text or ""
     for candidate in (raw.strip(), _extract_json_block(raw)):
         try:

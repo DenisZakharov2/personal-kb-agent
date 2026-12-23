@@ -71,7 +71,7 @@ def _migrate_feedback_allow_zero(conn: sqlite3.Connection) -> None:
 def _migrate_v34_embedding_blob_and_note_chunks(conn: sqlite3.Connection) -> None:
     """Добавляет BLOB-эмбеддинги, таблицу note_chunks и кэш эмбеддингов памяти.
 
-    Идемпотентна: повторный запуск не падает, если колонки/таблицы уже existen.
+    Идемпотентна: повторный запуск не падает, если колонки/таблицы уже существуют.
     """
     conn.execute("BEGIN IMMEDIATE")
     try:
@@ -121,7 +121,7 @@ def _migrate_v35_agent_memory_namespaces(conn: sqlite3.Connection) -> None:
       - agent_id TEXT — идентификатор агента-источника факта.
       - source_note_ids TEXT — JSON-список note_id, из которых выведен факт.
     Индекс idx_agent_memories_ns ускоряет фильтрацию по namespace.
-    Идемпотентна: повторный запуск не падает, если колонки уже existen.
+    Идемпотентна: повторный запуск не падает, если колонки уже существуют.
     """
     conn.execute("BEGIN IMMEDIATE")
     try:

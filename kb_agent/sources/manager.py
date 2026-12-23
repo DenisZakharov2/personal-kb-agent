@@ -49,7 +49,7 @@ class SourceManager:
         self.config = config
         self.state = state
         # Источники берутся из канонического хранилища SQLite (SourceRegistry
-        # с state). YAML (sources-page) — только экспорт/импорт, не источник
+        # с state). YAML (sources.yaml) — только экспорт/импорт, не источник
         # чтения для сборщика. На чистой установке реестр пуст; добавить
         # источник можно через `kb-agent sources add` или pending/MCP.
         registry_path = config.sources_file

@@ -141,7 +141,7 @@ def note_page(request: Request, note_id: str) -> Any:
 
     csrf = request.cookies.get("csrf_token") or generate_csrf_token()
     body = f"""
-<div class="note-content">{html.escape(rendered)}</div>
+<div class="note-content">{rendered}</div>
 {links_html}
 <div class="feedback-widget">
 <h3>Оценка заметки (1-5)</h3>

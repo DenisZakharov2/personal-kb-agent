@@ -73,7 +73,7 @@
 ## [0.4.1] - 2026-12-21
 
 ### Безопасность (Security)
-- **SSRF:** источник `X` теперь routing через `kb_agent.utils.net_security.safe_fetch_bytes` с проверкой редиректов и лимитом размера ответа (`caveman`/`kb_agent/sources/x.py`)
+- **SSRF:** источник `X` теперь маршрутизируется через `kb_agent.utils.net_security.safe_fetch_bytes` с проверкой редиректов и лимитом размера ответа (`kb_agent/sources/x.py`)
 
 ### Производительность (Performance)
 - **semantic_search:** двухфазная загрузка — сначала только `embedding_blob`, затем `content` по отобранным `note_id`; E5-префиксы `query:`/`passage:` (`kb_agent/core/memory.py`, `kb_agent/storage/state.py`)

@@ -378,7 +378,7 @@ class ProactiveInsightEngine:
             for r in rows:
                 mapping.setdefault(str(r["note_id"]), set()).add(str(r["ename"]).strip())
         except Exception as exc:  # noqa: BLE001
-            logger.debug("Не удалось загрузить сущности для карты проекто-сущность: %s", exc)
+            logger.debug("Не удалось загрузить сущности для карты «проект–сущность»: %s", exc)
 
         try:
             alias_rows = conn.execute(
@@ -391,7 +391,7 @@ class ProactiveInsightEngine:
             for r in alias_rows:
                 mapping.setdefault(str(r["note_id"]), set()).add(str(r["aname"]).strip())
         except Exception as exc:  # noqa: BLE001
-            logger.debug("Не удалось загрузить aliases для карты проекто-сущность: %s", exc)
+            logger.debug("Не удалось загрузить aliases для карты «проект–сущность»: %s", exc)
         return mapping
 
     def _load_contradiction_links(self) -> list[tuple[str, str]]:

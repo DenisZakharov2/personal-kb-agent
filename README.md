@@ -28,7 +28,7 @@ kb-agent ask "Что интересного собралось?"
 | Задача | Команда |
 |--------|---------|
 | Собрать материалы и сделать конспекты | `kb-agent process run` |
-| Сохранить статью/видео по ссылке | `kb-agent capture url "https://..."` |
+| Сохранить статью/видео по ссылке | `kb-agent capture "https://..."` |
 | Задать вопрос по базе | `kb-agent ask "Ваш вопрос"` |
 | Дайджест за неделю | `kb-agent digest --period weekly` |
 | Карта знаний (MOC) | `kb-agent moc --all` |
@@ -44,7 +44,7 @@ kb-agent ask "Что интересного собралось?"
 ```json
 {
   "mcpServers": {
-    "personal-kb": {
+    "kb-agent": {
       "command": "kb-agent",
       "args": ["mcp-serve"]
     }

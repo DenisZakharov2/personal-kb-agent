@@ -85,9 +85,13 @@ def sources_list(
 
 @app.command("add")
 def sources_add(
-    source_type: str = typer.Argument(..., help="Тип источника: telegram или youtube"),
+    source_type: str = typer.Argument(
+        ...,
+        help="Тип источника: telegram, youtube, rss, web, email, x или local_files",
+    ),
     url: str = typer.Argument(
-        ..., help="URL источника (https://t.me/s/канал или https://youtube.com/@kanal)"
+        ...,
+        help="URL источника (https://t.me/s/канал или https://youtube.com/@канал)",
     ),
     source_id: str = typer.Option(
         "",

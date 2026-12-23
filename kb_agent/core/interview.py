@@ -63,7 +63,7 @@ class InterviewManager:
         return result or ""
 
     def run_init_interview(self) -> dict:
-        print("\n=== Вводное интервью базы знаний ТГК ===")
+        print("\n=== Вводное интервью персональной базы знаний (kb-agent) ===")
         print("Ответьте на несколько вопросов, чтобы настроить базу под себя.\n")
         profile: dict = {}
         for key, question in self._QUESTIONS:

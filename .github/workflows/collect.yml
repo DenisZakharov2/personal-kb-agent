@@ -39,7 +39,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e .
 
-      - name: Найти предыдущий запуск со состоянием
+      - name: Найти предыдущий запуск с состоянием
         id: prev_run
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -50,9 +50,9 @@ jobs:
           prev="$(bash scripts/find_previous_state_run.sh)"
           if [ -n "${prev}" ]; then
             echo "run_id=${prev}" >> "$GITHUB_OUTPUT"
-            echo "Найден предыдущий запуск со состоянием: ${prev}"
+            echo "Найден предыдущий запуск с состоянием: ${prev}"
           else
-            echo "Предыдущих запусков со состоянием нет — начинаем с чистой базы."
+            echo "Предыдущих запусков с состоянием нет — начинаем с чистой базы."
           fi
 
       - name: Restore previous state (encrypted artifact)
