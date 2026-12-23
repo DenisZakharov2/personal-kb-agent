@@ -106,7 +106,8 @@ def _capture_url(state: StateManager, url: str, topic: list[str]) -> None:
     title = url
     try:
         raw_bytes, final_url, _encoding = safe_fetch_bytes(
-            url, timeout=30.0,
+            url,
+            timeout=30.0,
             headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) kb-agent/0.7.0"},
         )
         page = extract_web_page(raw_bytes.decode("utf-8", errors="replace"), final_url)
@@ -224,7 +225,9 @@ def _capture_text(state: StateManager, text: str, topic: list[str]) -> None:
         is_private=0,
         is_archived=0,
     )
-    typer.echo(f"Текст сохранён как заметку\nnote_id: {note_id}\nтема: {topic_str}\nфайл: {file_path}")
+    typer.echo(
+        f"Текст сохранён как заметку\nnote_id: {note_id}\nтема: {topic_str}\nфайл: {file_path}"
+    )
 
 
 def _process_now(state: StateManager, config: Any) -> None:

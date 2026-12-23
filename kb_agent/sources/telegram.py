@@ -61,9 +61,7 @@ def _fetch_channel_html(url: str, channel: str, *, attempts: int = 3) -> str:
     last_error = ""
     for attempt in range(max(1, attempts)):
         try:
-            raw_bytes, _final_url, encoding = safe_fetch_bytes(
-                url, timeout=20.0, headers=HEADERS
-            )
+            raw_bytes, _final_url, encoding = safe_fetch_bytes(url, timeout=20.0, headers=HEADERS)
             return raw_bytes.decode(encoding or "utf-8", errors="replace")
         except (UnsafeURLError, Exception) as exc:  # noqa: BLE001
             last_error = str(exc)

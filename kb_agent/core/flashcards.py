@@ -99,9 +99,7 @@ def select_flashcards(
             claim_confidence = claim.get("confidence")
             # confidence хранится на уровне notes.confidence; key_claims — list[str],
             # поэтому claim_confidence часто None — fallback на note_confidence.
-            effective_conf = (
-                claim_confidence if claim_confidence is not None else note_confidence
-            )
+            effective_conf = claim_confidence if claim_confidence is not None else note_confidence
             confidence_ok = effective_conf is not None and effective_conf >= min_confidence
             if confidence_ok or feedback_ok:
                 cards.append(

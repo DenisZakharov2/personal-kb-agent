@@ -200,13 +200,19 @@ async def read_resource(uri: Any) -> str:
             from pathlib import Path as _Path
 
             p = _Path(file_path)
-            vault_root = Path(config.vault_dir).resolve() if config.vault_dir else Path(config.data_dir).resolve() / "vault"
+            vault_root = (
+                Path(config.vault_dir).resolve()
+                if config.vault_dir
+                else Path(config.data_dir).resolve() / "vault"
+            )
             if p.exists() and p.resolve().is_relative_to(vault_root.resolve()):
                 return _wrap_untrusted_note(
                     p.read_text(encoding="utf-8"), digest.get("digest_id", "latest"), "Дайджест"
                 )
         return _wrap_untrusted_note(
-            digest.get("content", "") or "(дайджест без содержимого)", digest.get("digest_id", "latest"), "Дайджест"
+            digest.get("content", "") or "(дайджест без содержимого)",
+            digest.get("digest_id", "latest"),
+            "Дайджест",
         )
 
     if path == "/metrics":
@@ -216,7 +222,7 @@ async def read_resource(uri: Any) -> str:
     # --- Resource Templates ---
 
     if path.startswith("/notes/"):
-        note_id = unquote(path[len("/notes/"):])
+        note_id = unquote(path[len("/notes/") :])
         if not note_id:
             raise ValueError("note_id не указан в URI")
         note = state.get_note(note_id)
@@ -229,7 +235,7 @@ async def read_resource(uri: Any) -> str:
         return _wrap_untrusted_note(content, note_id, title)
 
     if path.startswith("/topics/"):
-        topic = unquote(path[len("/topics/"):])
+        topic = unquote(path[len("/topics/") :])
         if not topic:
             raise ValueError("topic не указан в URI")
         notes = state.list_notes_by_topic(topic, limit=50, include_private=False)
@@ -246,7 +252,7 @@ async def read_resource(uri: Any) -> str:
         return json.dumps({"topic": topic, "notes": topics_result}, ensure_ascii=False, indent=2)
 
     if path.startswith("/sessions/"):
-        session_id = unquote(path[len("/sessions/"):])
+        session_id = unquote(path[len("/sessions/") :])
         if not session_id:
             raise ValueError("session_id не указан в URI")
         session_raw = state.get_session(session_id)

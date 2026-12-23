@@ -177,7 +177,10 @@ async def _run_http(host: str, port: int) -> None:
     server = uvicorn.Server(config)
 
     try:
-        async with transport.connect() as (read_stream, write_stream), anyio.create_task_group() as tg:
+        async with (
+            transport.connect() as (read_stream, write_stream),
+            anyio.create_task_group() as tg,
+        ):
             tg.start_soon(
                 app.run,
                 read_stream,

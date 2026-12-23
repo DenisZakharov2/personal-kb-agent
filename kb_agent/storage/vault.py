@@ -29,8 +29,14 @@ logger = setup_logger("kb_agent.storage.vault")
 # Служебные директории vault, которые не являются пользовательскими заметками.
 # ``Архив`` НЕ входит сюда — он контролируется через include_archived в list_notes.
 SERVICE_DIRS = {
-    ".obsidian", ".trash", ".git", ".mypy_cache", ".ruff_cache", "__pycache__",
-    "Digests", "Graph",
+    ".obsidian",
+    ".trash",
+    ".git",
+    ".mypy_cache",
+    ".ruff_cache",
+    "__pycache__",
+    "Digests",
+    "Graph",
 }
 # Служебные файлы и суффиксы, исключаемые из списка заметок.
 SERVICE_FILES = {"Каталог.md", "Дайджест.md", "MOC.md"}
@@ -303,9 +309,7 @@ class VaultManager:
         logger.info("Запись заметки: %s", file_path)
         return file_path
 
-    def archive_note(
-        self, note_id: str, conn: sqlite3.Connection | None = None
-    ) -> Path | None:
+    def archive_note(self, note_id: str, conn: sqlite3.Connection | None = None) -> Path | None:
         """Перемещает файл заметки в папку ``Архив`` и возвращает новый путь.
 
         Если файл не найден — возвращает None. Повторный вызов для уже
@@ -339,9 +343,7 @@ class VaultManager:
                 if conn is None:
                     c.commit()
             except Exception as exc:  # noqa: BLE001
-                logger.warning(
-                    "Не удалось обновить file_path в БД после archive_note: %s", exc
-                )
+                logger.warning("Не удалось обновить file_path в БД после archive_note: %s", exc)
         logger.info("Заметка archived: %s -> %s", path, target)
         return target
 
@@ -455,9 +457,7 @@ class VaultManager:
                     if conn is None:
                         c.commit()
                 except Exception as exc:  # noqa: BLE001
-                    logger.warning(
-                        "Не удалось обновить file_path в БД после restore_note: %s", exc
-                    )
+                    logger.warning("Не удалось обновить file_path в БД после restore_note: %s", exc)
             logger.info("Заметка restored: %s -> %s", path, target)
             return target
         return path

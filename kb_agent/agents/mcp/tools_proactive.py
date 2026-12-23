@@ -307,7 +307,9 @@ def kb_upsert_project_context_handler(_ctx: Any, args: UpsertProjectContextInput
                 {
                     "title": args.title,
                     "goal": args.goal,
-                    "chosen_approach": args.chosen_approach if "chosen_approach" in provided else None,
+                    "chosen_approach": args.chosen_approach
+                    if "chosen_approach" in provided
+                    else None,
                     "known_risks": args.known_risks if "known_risks" in provided else None,
                     "open_questions": args.open_questions if "open_questions" in provided else None,
                     "constraints": args.constraints if "constraints" in provided else None,

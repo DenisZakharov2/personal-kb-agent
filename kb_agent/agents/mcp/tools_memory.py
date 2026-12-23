@@ -25,7 +25,9 @@ class RememberInput(BaseModel):
     ttl_days: int | None = Field(default=0, ge=0, description="TTL в днях (0 — без ограничения)")
     session_id: str | None = Field(default=None, description="Идентификатор сессии")
     namespace: str = Field(default="default", max_length=64, description="Пространство имён памяти")
-    agent_id: str | None = Field(default=None, max_length=128, description="Идентификатор агента-источника")
+    agent_id: str | None = Field(
+        default=None, max_length=128, description="Идентификатор агента-источника"
+    )
     source_note_ids: list[str] = Field(default=[], description="note_id-источники факта")
 
 

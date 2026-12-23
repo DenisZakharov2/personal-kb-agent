@@ -59,9 +59,7 @@ class VaultSynchronizer:
         for root, dirs, filenames in os.walk(self.vault_dir):
             # Исключаем служебные директории.
             dirs[:] = [
-                d
-                for d in dirs
-                if d not in IGNORED_DIRS and not (Path(root) / d).is_symlink()
+                d for d in dirs if d not in IGNORED_DIRS and not (Path(root) / d).is_symlink()
             ]
             for name in filenames:
                 if not name.endswith(".md"):
@@ -303,13 +301,10 @@ class VaultSynchronizer:
             # Проверяем, что целевая заметка существует (по note_id или по LOWER(title)).
             target = self.state.get_note(target_id)
             if target is None:
-                row = (
-                    conn.execute(
-                        "SELECT note_id FROM notes WHERE LOWER(title) = LOWER(?) LIMIT 1",
-                        (target_id,),
-                    )
-                    .fetchone()
-                )
+                row = conn.execute(
+                    "SELECT note_id FROM notes WHERE LOWER(title) = LOWER(?) LIMIT 1",
+                    (target_id,),
+                ).fetchone()
                 if row:
                     target_id = str(row["note_id"])
                 else:

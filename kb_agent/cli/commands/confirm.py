@@ -91,7 +91,9 @@ def confirm_command(
             if not json_output and not yes:
                 diff = change.get("diff") or ""
                 typer.echo(f"Pending-запрос: {change_id}")
-                typer.echo(f"Действие: {change['action']} ({change['entity_type']}/{change['entity_id']})")
+                typer.echo(
+                    f"Действие: {change['action']} ({change['entity_type']}/{change['entity_id']})"
+                )
                 typer.echo(f"Текущая ревизия: {revision}")
                 if diff:
                     typer.echo(f"Diff:\n{diff[:500]}")

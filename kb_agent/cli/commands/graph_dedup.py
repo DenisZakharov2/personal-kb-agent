@@ -66,8 +66,7 @@ def graph_deduplicate_command(
             if e1 == e2:
                 continue
             typer.echo(
-                f"  AUTO {item['score']:.2f}: "
-                f"{item['name_1']} ({e1}) ↔ {item['name_2']} ({e2})"
+                f"  AUTO {item['score']:.2f}: {item['name_1']} ({e1}) ↔ {item['name_2']} ({e2})"
             )
             if not dry_run:
                 resolver.merge_entities(e1, e2)
@@ -79,8 +78,7 @@ def graph_deduplicate_command(
             if e1 == e2:
                 continue
             typer.echo(
-                f"  REVIEW {item['score']:.2f}: "
-                f"{item['name_1']} ({e1}) ↔ {item['name_2']} ({e2})"
+                f"  REVIEW {item['score']:.2f}: {item['name_1']} ({e1}) ↔ {item['name_2']} ({e2})"
             )
 
         if dry_run:

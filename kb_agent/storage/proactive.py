@@ -406,25 +406,28 @@ class ProactiveRepository:
                 return existing_val
             return _clean_str_list(new_val)
 
-        approach_val = _resolve(chosen_approach, existing.get("chosen_approach", []) if existing else [])
+        approach_val = _resolve(
+            chosen_approach, existing.get("chosen_approach", []) if existing else []
+        )
         risks_val = _resolve(known_risks, existing.get("known_risks", []) if existing else [])
-        questions_val = _resolve(open_questions, existing.get("open_questions", []) if existing else [])
+        questions_val = _resolve(
+            open_questions, existing.get("open_questions", []) if existing else []
+        )
         constraints_val = _resolve(constraints, existing.get("constraints", []) if existing else [])
         entities_val = _resolve(key_entities, existing.get("key_entities", []) if existing else [])
-        topics_val = _resolve(related_topics, existing.get("related_topics", []) if existing else [])
+        topics_val = _resolve(
+            related_topics, existing.get("related_topics", []) if existing else []
+        )
 
         # Если хоть одно текстовое поле передано явно (не None) — сбрасываем эмбеддинг,
         # чтобы _ensure_project_embedding пересчитал вектор при следующем сканировании.
-        text_fields_changed = (
-            existing is not None
-            and (
-                chosen_approach is not None
-                or known_risks is not None
-                or open_questions is not None
-                or constraints is not None
-                or key_entities is not None
-                or related_topics is not None
-            )
+        text_fields_changed = existing is not None and (
+            chosen_approach is not None
+            or known_risks is not None
+            or open_questions is not None
+            or constraints is not None
+            or key_entities is not None
+            or related_topics is not None
         )
         blob_to_save = embedding_blob
         if text_fields_changed and embedding_blob is None:
@@ -432,9 +435,7 @@ class ProactiveRepository:
 
         with self._db.transaction() as tx, self._db.savepoint("sp_upsert_project"):
             if existing:
-                blob = (
-                    blob_to_save if blob_to_save is not None else existing.get("embedding_blob")
-                )
+                blob = blob_to_save if blob_to_save is not None else existing.get("embedding_blob")
                 tx.execute(
                     """
                         UPDATE project_contexts

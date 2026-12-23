@@ -112,7 +112,6 @@ class MemoryEngine:
         if engine is not None and candidates and engine.is_available():
             query_result = engine.embed(query, is_query=True)
             if query_result is not None:
-
                 # Сначала пробуем использовать кэшированные embedding_blob из БД.
                 blobs: list[bytes] = []
                 idx_map: list[int] = []

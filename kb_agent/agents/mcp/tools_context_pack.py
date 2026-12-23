@@ -158,7 +158,9 @@ def kb_context_pack_handler(_ctx: Any, args: ContextPackInput) -> Any:
 
     # Фильтр по теме, дедупликация и отбор топ чанков.
     if topic:
-        ranked_nids = [nid for nid in ranked_nids if str(hit_by_id[nid].get("topic") or "") == topic]
+        ranked_nids = [
+            nid for nid in ranked_nids if str(hit_by_id[nid].get("topic") or "") == topic
+        ]
 
     seen_notes: dict[str, int] = {}
     selected_chunks: list[dict] = []
@@ -187,10 +189,7 @@ def kb_context_pack_handler(_ctx: Any, args: ContextPackInput) -> Any:
         tokens_used += _estimate_tokens(wrapped)
         # Реальные сущности из графа заметки.
         try:
-            entities = [
-                e["name"]
-                for e in state.get_note_facts(note_id).get("entities", [])
-            ]
+            entities = [e["name"] for e in state.get_note_facts(note_id).get("entities", [])]
         except Exception:  # noqa: BLE001 - intentionally silent fallback to empty entities
             entities = []
         notes_section.append(

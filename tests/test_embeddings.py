@@ -265,7 +265,9 @@ class TestEmbeddingEngineSemanticSearch:
         monkeypatch.setattr(
             engine,
             "embed",
-            lambda text, **kwargs: MagicMock(embedding=[1.0, 0.0, 0.0], model="test-model", dimension=3),
+            lambda text, **kwargs: MagicMock(
+                embedding=[1.0, 0.0, 0.0], model="test-model", dimension=3
+            ),
         )
         _add_note_with_embedding(state, "pub", "Публичная Python", "Python код", [1.0, 0.0, 0.0])
         _add_note_with_embedding(
@@ -282,7 +284,9 @@ class TestEmbeddingEngineSemanticSearch:
         monkeypatch.setattr(
             engine,
             "embed",
-            lambda text, **kwargs: MagicMock(embedding=[1.0, 0.0, 0.0], model="test-model", dimension=3),
+            lambda text, **kwargs: MagicMock(
+                embedding=[1.0, 0.0, 0.0], model="test-model", dimension=3
+            ),
         )
         _add_note_with_embedding(state, "pub", "Публичная Python", "Python код", [1.0, 0.0, 0.0])
         _add_note_with_embedding(

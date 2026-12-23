@@ -39,7 +39,9 @@ class TestAlphaHybrid:
         monkeypatch.setattr(
             engine,
             "embed",
-            lambda text, **kwargs: MagicMock(embedding=[1.0, 0.0, 0.0], model="test-model", dimension=3),
+            lambda text, **kwargs: MagicMock(
+                embedding=[1.0, 0.0, 0.0], model="test-model", dimension=3
+            ),
         )
         return engine
 
