@@ -17,8 +17,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from kb_agent.config import PROJECT_ROOT, load_config
+from kb_agent.core.runtime_services import runtime_services
 from kb_agent.core.search import SearchEngine
-from kb_agent.processing.llm_client import LLMClient
 from kb_agent.storage.state import StateManager
 from kb_agent.utils.logger import setup_logger
 
@@ -468,7 +468,7 @@ class SelfImprovementEngine:
         if not questions:
             return True
 
-        llm = LLMClient(self.config)
+        llm = runtime_services.get_llm_client(self.config)
         engine = SearchEngine(self.config, self.state, llm)
         total = 0
         passed = 0

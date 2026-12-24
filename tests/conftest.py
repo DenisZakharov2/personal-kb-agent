@@ -53,13 +53,16 @@ def state(config):
 
 @pytest.fixture(autouse=True)
 def _reset_mcp_runtime():
-    """Закрывает кэш MCP-сервера после каждого теста.
+    """Закрывает кэши MCP-сервера и RuntimeServices после каждого теста.
 
     MCP-сервер держит StateManager в кэше уровня процесса (чтобы не открывать
-    новое соединение на каждый вызов инструмента). В тестах кэш сбрасывается,
-    чтобы соединения не «протекали» между тестами.
+    новое соединение на каждый вызов инструмента), а RuntimeServices кэширует
+    EmbeddingEngine/Reranker/LLMClient. В тестах кэши сбрасываются, чтобы
+    соединения и подменённые объекты не «протекали» между тестами.
     """
     yield
     from kb_agent.agents.mcp_server import reset_runtime
+    from kb_agent.core.runtime_services import runtime_services
 
     reset_runtime()
+    runtime_services.close()

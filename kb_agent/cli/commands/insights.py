@@ -313,16 +313,15 @@ def insights_scan(
     json_output: bool = typer.Option(False, "--json", "-j", help="Вывести результат в JSON"),
 ) -> None:
     """Запустить сканирование проактивных триггеров по проектам."""
-    from kb_agent.core.embeddings import EmbeddingEngine
     from kb_agent.core.proactive_insights import ProactiveInsightEngine
-    from kb_agent.processing.llm_client import LLMClient
+    from kb_agent.core.runtime_services import runtime_services
 
     config = load_config()
     state = StateManager(config.db_file)
     try:
         state.init_db()
-        llm = LLMClient(config)
-        emb = EmbeddingEngine(config=config)
+        llm = runtime_services.get_llm_client(config)
+        emb = runtime_services.get_embedding_engine(config)
         engine = ProactiveInsightEngine(config, state, llm, embedding_engine=emb)
         report = engine.scan(project_slug=project, dry_run=dry_run)
         payload = {

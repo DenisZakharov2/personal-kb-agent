@@ -373,12 +373,9 @@ class SearchEngine:
         if not results:
             return results
         if reranker is None:
-            reranker = getattr(self, "_cached_reranker", None)
-            if reranker is None:
-                from kb_agent.core.reranker import Reranker
+            from kb_agent.core.runtime_services import runtime_services
 
-                reranker = Reranker(config=self.config)
-                self._cached_reranker = reranker
+            reranker = runtime_services.get_reranker(self.config)
         texts = [f"{r.title}\n{r.content}" for r in results]
         scores = reranker.score(query, texts)
         if scores is None:
@@ -403,10 +400,12 @@ class SearchEngine:
         Без доступного embedding-движка откатывается к обычному FTS-поиску.
         Возвращает {"query", "answer", "enough_data", "sources": [...]}.
         """
-        engine = embedding_engine or getattr(self, "_cached_embedding_engine", None)
-        if engine is None:
-            engine = EmbeddingEngine(config=self.config)
-            self._cached_embedding_engine = engine
+        if embedding_engine is None:
+            from kb_agent.core.runtime_services import runtime_services
+
+            engine: EmbeddingEngine = runtime_services.get_embedding_engine(self.config)
+        else:
+            engine = embedding_engine
         hits: list[dict] = []
         if engine.is_available():
             hits = engine.hybrid_search(
@@ -676,7 +675,9 @@ def validate_search_answer(
 
 def ask_question(config: AppConfig, state: StateManager, question: str) -> str:
     """Задаёт вопрос базе знаний и возвращает ответ с ссылками."""
-    llm = LLMClient(config)
+    from kb_agent.core.runtime_services import runtime_services
+
+    llm = runtime_services.get_llm_client(config)
     engine = SearchEngine(config, state, llm)
     response = engine.search(question)
     return format_search_response(question, response)

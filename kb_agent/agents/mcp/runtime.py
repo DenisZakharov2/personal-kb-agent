@@ -13,11 +13,12 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from kb_agent.core.embeddings import EmbeddingEngine
     from kb_agent.core.reranker import Reranker
+    from kb_agent.processing.llm_client import LLMClient
 
 from kb_agent.config import AppConfig
-from kb_agent.core.embeddings import EmbeddingEngine
-from kb_agent.processing.llm_client import LLMClient
+from kb_agent.core.runtime_services import runtime_services
 from kb_agent.storage.state import StateManager
 from kb_agent.utils.logger import setup_logger
 
@@ -38,22 +39,14 @@ class _Runtime:
         self._config: AppConfig | None = None
         self._state: StateManager | None = None
         self._llm: LLMClient | None = None
-        self._key: tuple | None = None
-        self._embedding_engine: EmbeddingEngine | None = None
-        self._reranker: Reranker | None = None
+        self._key: tuple[str, str] | None = None
         self._executor: ThreadPoolExecutor | None = None
 
     @staticmethod
-    def _config_key(config: AppConfig) -> tuple:
-        return (
-            str(config.db_file),
-            config.llm_provider,
-            config.openai_base_url,
-            config.openai_model,
-            bool(config.local_processing_mode),
-            config.redact_fields,
-            config.redact_sources,
-        )
+    def _config_key(config: AppConfig) -> tuple[str, str]:
+        # Полный отпечаток настроек: при смене любого поля (LLM, embeddings,
+        # privacy, путей) кэш config/state/LLM пересоздаётся.
+        return (str(config.db_file), config.model_dump_json())
 
     def get(self) -> tuple[AppConfig, StateManager, LLMClient]:
         """Возвращает (config, state, llm), создавая их при первом обращении."""
@@ -68,7 +61,7 @@ class _Runtime:
                 state.init_db()
                 self._config = config
                 self._state = state
-                self._llm = LLMClient(config)
+                self._llm = runtime_services.get_llm_client(config)
                 self._key = key
             cached_config = self._config
             cached_state = self._state
@@ -78,20 +71,12 @@ class _Runtime:
         return cached_config, cached_state, cached_llm
 
     def get_embedding_engine(self, config: AppConfig) -> EmbeddingEngine:
-        """Кэширует EmbeddingEngine, чтобы не перезагружать веса PyTorch на каждый вызов."""
-        with self._lock:
-            if self._embedding_engine is None:
-                self._embedding_engine = EmbeddingEngine(config=config)
-            return self._embedding_engine
+        """Возвращает общий кэшированный EmbeddingEngine (RuntimeServices)."""
+        return runtime_services.get_embedding_engine(config)
 
     def get_reranker(self, config: AppConfig) -> Reranker:
-        """Кэширует cross-encoder Reranker."""
-        from kb_agent.core.reranker import Reranker
-
-        with self._lock:
-            if self._reranker is None:
-                self._reranker = Reranker(config=config)
-            return self._reranker
+        """Возвращает общий кэшированный cross-encoder Reranker (RuntimeServices)."""
+        return runtime_services.get_reranker(config)
 
     def get_executor(self) -> ThreadPoolExecutor:
         """Выделенный однопоточный executor для сериализации SQLite без блокировки event loop."""
@@ -109,17 +94,16 @@ class _Runtime:
         self._state = None
         self._llm = None
         self._key = None
-        self._embedding_engine = None
-        self._reranker = None
 
     def close(self) -> None:
-        """Закрывает соединение с БД и пул потоков (при завершении сервера)."""
+        """Закрывает соединение с БД, пул потоков и общие сервисы (RuntimeServices)."""
         with self._lock:
             executor = self._executor
             self._executor = None
             self._close_locked()
         if executor is not None:
             executor.shutdown(wait=False)
+        runtime_services.close()
 
 
 class RateLimiter:

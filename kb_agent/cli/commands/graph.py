@@ -18,7 +18,7 @@ from kb_agent.cli.output import output_json as _output_json
 from kb_agent.config import load_config
 from kb_agent.core.contradictions import ContradictionDetector
 from kb_agent.core.graph import build_graph, write_graph_export
-from kb_agent.processing.llm_client import LLMClient
+from kb_agent.core.runtime_services import runtime_services
 from kb_agent.storage.state import StateManager
 
 
@@ -33,7 +33,7 @@ def detect_contradictions_command(
     state = StateManager(config.db_file)
     try:
         state.init_db()
-        detector = ContradictionDetector(state, LLMClient(config))
+        detector = ContradictionDetector(state, runtime_services.get_llm_client(config))
         report = detector.detect(topic=topic)
         if json_output:
             _output_json(report)

@@ -15,9 +15,9 @@ import typer
 from kb_agent.cli.output import output_json as _output_json
 from kb_agent.config import load_config
 from kb_agent.core.insights import InsightsEngine
+from kb_agent.core.runtime_services import runtime_services
 from kb_agent.core.search import SearchEngine, SearchResult, format_search_response
 from kb_agent.core.update import KnowledgeUpdater
-from kb_agent.processing.llm_client import LLMClient
 from kb_agent.storage.state import StateManager
 from kb_agent.utils.logger import setup_logger
 
@@ -51,7 +51,7 @@ def ask_command(
     state = StateManager(config.db_file)
     try:
         state.init_db()
-        llm = LLMClient(config)
+        llm = runtime_services.get_llm_client(config)
         engine = SearchEngine(config, state, llm)
         if stream:
             typer.echo(f"## Вопрос: {question}")

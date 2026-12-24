@@ -17,7 +17,7 @@ import typer
 from kb_agent.cli.output import output_json as _output_json
 from kb_agent.config import load_config
 from kb_agent.core.metrics import get_metrics
-from kb_agent.processing.llm_client import LLMClient
+from kb_agent.core.runtime_services import runtime_services
 from kb_agent.sources.local_files import watch_local_files_source
 from kb_agent.sources.registry import normalize_source
 from kb_agent.storage.state import StateManager
@@ -83,7 +83,7 @@ def summarize_sessions_command(
             if min_new is not None
             else int(getattr(config, "session_summary_min_messages", 20) or 0)
         )
-        engine = MemoryEngine(state, llm=LLMClient(config))
+        engine = MemoryEngine(state, llm=runtime_services.get_llm_client(config))
         summarized: list[str] = []
         for session in state.list_sessions():
             if engine.summarize_session_if_needed(

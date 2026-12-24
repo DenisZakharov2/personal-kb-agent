@@ -13,7 +13,7 @@ import typer
 
 from kb_agent.config import load_config
 from kb_agent.core.digest import build_digest, build_moc
-from kb_agent.processing.llm_client import LLMClient
+from kb_agent.core.runtime_services import runtime_services
 from kb_agent.storage.state import StateManager
 
 
@@ -38,7 +38,7 @@ def digest_command(
     config = load_config()
     state = StateManager(config.db_file)
     state.init_db()
-    llm = LLMClient(config)
+    llm = runtime_services.get_llm_client(config)
     try:
         try:
             path = build_digest(state, llm, config, period=period, output=output)
@@ -72,7 +72,7 @@ def moc_command(
     config = load_config()
     state = StateManager(config.db_file)
     state.init_db()
-    llm = LLMClient(config)
+    llm = runtime_services.get_llm_client(config)
     try:
         result = build_moc(state, llm, config, topic=topic, all_topics=all_topics)
         if isinstance(result, list):

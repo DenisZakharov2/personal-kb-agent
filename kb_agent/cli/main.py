@@ -255,13 +255,13 @@ app.command(
 )
 def reindex_embeddings_command() -> None:
     """Пересчитывает эмбеддинги всех заметок и сохраняет в note_embeddings."""
-    from kb_agent.core.embeddings import EmbeddingEngine
+    from kb_agent.core.runtime_services import runtime_services
     from kb_agent.storage.state import StateManager
 
     config = load_config()
     state = StateManager(config.db_file)
     state.init_db()
-    engine = EmbeddingEngine(config=config)
+    engine = runtime_services.get_embedding_engine(config)
     try:
         if not engine.is_available():
             typer.echo(

@@ -23,7 +23,7 @@ from kb_agent.core.prompts import (
     get_active_system_prompt,
 )
 from kb_agent.core.relevance import RelevanceGate
-from kb_agent.processing.llm_client import LLMClient
+from kb_agent.core.runtime_services import runtime_services
 from kb_agent.sources.manager import run_collection
 from kb_agent.sources.registry import SourceRegistry, ensure_sources_file
 from kb_agent.storage.catalog import CatalogGenerator
@@ -60,7 +60,7 @@ class Pipeline:
     def __init__(self, config: AppConfig) -> None:
         self.config = config
         self.state = StateManager(config.db_file)
-        self.llm = LLMClient(config)
+        self.llm = runtime_services.get_llm_client(config)
         self.vault = VaultManager(config)
         self.catalog = CatalogGenerator(self.vault)
         self.relevance: RelevanceGate | None = None
@@ -70,9 +70,7 @@ class Pipeline:
         """Синхронно обновляет embedding заметки (P4); ошибки не роняют конвейер."""
         try:
             if self._embedding_engine is None:
-                from kb_agent.core.embeddings import EmbeddingEngine
-
-                self._embedding_engine = EmbeddingEngine(config=self.config)
+                self._embedding_engine = runtime_services.get_embedding_engine(self.config)
             engine = self._embedding_engine
             if not engine.is_available():
                 return
@@ -165,9 +163,7 @@ class Pipeline:
         # движок создаётся лениво, модель грузится только при реальном embed).
         profile = self._load_profile()
         try:
-            from kb_agent.core.embeddings import EmbeddingEngine
-
-            embedding_engine = EmbeddingEngine(config=self.config)
+            embedding_engine = runtime_services.get_embedding_engine(self.config)
         except Exception as exc:  # noqa: BLE001
             logger.debug("Relevance Gate без embeddings: %s", exc)
             embedding_engine = None
