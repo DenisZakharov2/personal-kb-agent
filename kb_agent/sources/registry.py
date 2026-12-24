@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -192,6 +193,19 @@ class SourceRegistry:
 
     # ---- Внутреннее: преобразование между SourceConfig и строкой SQLite ----
 
+    @staticmethod
+    def _parse_extra(raw_extra: object) -> dict:
+        if not raw_extra:
+            return {}
+        if isinstance(raw_extra, dict):
+            return raw_extra
+        try:
+            parsed = json.loads(str(raw_extra))
+        except (TypeError, ValueError) as exc:
+            logger.warning("Некорректный JSON в sources.extra: %s", exc)
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+
     def _row_to_config(self, row: dict) -> SourceConfig:
         return SourceConfig(
             id=row["source_id"],
@@ -200,6 +214,7 @@ class SourceRegistry:
             enabled=bool(row["enabled"]),
             last_checked=row.get("updated_at"),
             last_updated=row.get("updated_at"),
+            extra=self._parse_extra(row.get("extra")),
         )
 
     def _config_to_row(self, cfg: SourceConfig) -> dict:
@@ -208,13 +223,16 @@ class SourceRegistry:
             "source_type": cfg.type,
             "channel": cfg.url,
             "enabled": int(cfg.enabled),
+            "extra": json.dumps(cfg.extra, ensure_ascii=False, sort_keys=True)
+            if cfg.extra
+            else None,
         }
 
     # ---- Загрузка ----
 
-    def load(self) -> dict[str, SourceConfig]:
+    def load(self, force: bool = False) -> dict[str, SourceConfig]:
         """Загружает источники из канонического хранилища (SQLite или YAML)."""
-        if self._loaded and not self._sources:
+        if self._loaded and not force:
             return self._sources
 
         if self._use_sqlite and self.state is not None:
@@ -232,7 +250,8 @@ class SourceRegistry:
             return
         conn = self.state.connect()
         rows = conn.execute(
-            "SELECT source_id, source_type, channel, enabled, updated_at FROM sources ORDER BY source_id"
+            "SELECT source_id, source_type, channel, enabled, updated_at, extra "
+            "FROM sources ORDER BY source_id"
         ).fetchall()
         self._sources = {row["source_id"]: self._row_to_config(dict(row)) for row in rows}
 
@@ -358,14 +377,17 @@ class SourceRegistry:
             try:
                 conn.execute(
                     """
-                    INSERT INTO sources (source_id, source_type, channel, enabled)
-                    VALUES (?, ?, ?, ?)
+                    INSERT INTO sources (source_id, source_type, channel, enabled, extra)
+                    VALUES (?, ?, ?, ?, ?)
                     """,
                     (
                         source_config.id,
                         source_config.type,
                         source_config.url,
                         int(source_config.enabled),
+                        json.dumps(source_config.extra, ensure_ascii=False, sort_keys=True)
+                        if source_config.extra
+                        else None,
                     ),
                 )
                 conn.commit()

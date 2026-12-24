@@ -174,7 +174,7 @@ class TestProactiveInsightsV070(unittest.TestCase):
 
     # 1. Миграция v38 -> v39 и пресеты
     def test_migration_v38_to_v39_and_presets(self) -> None:
-        self.assertEqual(SCHEMA_VERSION, 39)
+        self.assertEqual(SCHEMA_VERSION, 40)
         upgrade_db = self.root / "upgrade_v38.db"
         conn = sqlite3.connect(str(upgrade_db))
         conn.row_factory = sqlite3.Row
@@ -190,9 +190,9 @@ class TestProactiveInsightsV070(unittest.TestCase):
         v_before = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0]
         self.assertEqual(v_before, 38)
 
-        # Выполняем апгрейд v38 -> v39
+        # Выполняем апгрейд v38 -> текущая версия схемы
         v_after = init_schema(conn)
-        self.assertEqual(v_after, 39)
+        self.assertEqual(v_after, SCHEMA_VERSION)
         row = conn.execute("SELECT * FROM proactive_settings WHERE id = 1").fetchone()
         self.assertIsNotNone(row)
         self.assertEqual(row["preset"], "balanced")

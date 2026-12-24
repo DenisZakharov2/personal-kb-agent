@@ -61,3 +61,49 @@ class TestP3CircuitBreakerLock:
         assert client._circuit_remaining(time.time()) is None
         assert client.circuit_open is False
         assert client.circuit_failures == 0
+
+
+class TestP2SourceRegistryCacheAndExtra:
+    """P2-2: кэш SourceRegistry.load() сохраняет непустой реестр и extra в SQLite."""
+
+    def test_load_caches_non_empty_and_supports_force(self, state, config) -> None:
+        from kb_agent.sources.base import SourceConfig
+        from kb_agent.sources.registry import SourceRegistry
+
+        registry = SourceRegistry(sources_path=config.sources_path, state=state)
+        assert registry.add(
+            SourceConfig(
+                id="tg_cache",
+                type="telegram",
+                url="https://t.me/s/cachetest",
+                enabled=True,
+            )
+        )
+        assert [s.id for s in registry.list()] == ["tg_cache"]
+
+        # Удаляем строку в обход реестра — без force кэш должен остаться.
+        conn = state.connect()
+        conn.execute("DELETE FROM sources WHERE source_id = ?", ("tg_cache",))
+        conn.commit()
+        assert registry.load()["tg_cache"].id == "tg_cache"
+        assert registry.load(force=True) == {}
+
+    def test_extra_roundtrip_through_sqlite(self, state, config) -> None:
+        from kb_agent.sources.base import SourceConfig
+        from kb_agent.sources.registry import SourceRegistry
+
+        registry = SourceRegistry(sources_path=config.sources_path, state=state)
+        assert registry.add(
+            SourceConfig(
+                id="local_extra",
+                type="local_files",
+                url=str(config.data_dir),
+                enabled=True,
+                extra={"extensions": [".md", ".pdf"]},
+            )
+        )
+
+        fresh = SourceRegistry(sources_path=config.sources_path, state=state)
+        loaded = fresh.get("local_extra")
+        assert loaded is not None
+        assert loaded.extra == {"extensions": [".md", ".pdf"]}

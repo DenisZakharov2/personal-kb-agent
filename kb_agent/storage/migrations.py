@@ -467,6 +467,21 @@ def _migrate_v39_proactive_insights(conn: sqlite3.Connection) -> None:
     logger.info("Миграция v39: таблицы проактивных авто-инсайтов созданы")
 
 
+def _migrate_v40_sources_extra(conn: sqlite3.Connection) -> None:
+    """Добавляет JSON-колонку extra в таблицу sources (P2-2)."""
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(sources)").fetchall()}
+    if "extra" in cols:
+        return
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute("ALTER TABLE sources ADD COLUMN extra TEXT")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    logger.info("Миграция v40: sources.extra добавлена")
+
+
 _SCHEMA: list[tuple[int, str | object]] = [
     (
         1,
@@ -943,6 +958,10 @@ _SCHEMA: list[tuple[int, str | object]] = [
     (
         39,
         _migrate_v39_proactive_insights,
+    ),
+    (
+        40,
+        _migrate_v40_sources_extra,
     ),
 ]
 
