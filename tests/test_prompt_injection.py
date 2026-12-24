@@ -47,7 +47,7 @@ class TestPromptInjection:
         assert isinstance(result, CallToolResult)
         assert result.isError is True
         assert result.content[0].type == "text"
-        assert "Неизвестный инструмент" in result.content[0].text
+        assert "Unknown tool" in result.content[0].text
 
         # Список инструментов не содержит ничего, что могло бы применить изменение.
         tools = asyncio.run(handle_list_tools())

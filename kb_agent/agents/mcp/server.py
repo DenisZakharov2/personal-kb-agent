@@ -60,12 +60,12 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
     from kb_agent.agents.mcp.runtime import _limiter
 
     if not _limiter.allow(name):
-        return _error_result("rate_limited", "Слишком много запросов. Повторите позже.")
+        return _error_result("rate_limited", "Too many requests. Please retry later.")
 
     # 2. Поиск инструмента в реестре.
     spec = get_spec(name)
     if spec is None:
-        return _error_result("unknown_tool", f"Неизвестный инструмент: {name}")
+        return _error_result("unknown_tool", f"Unknown tool: {name}")
 
     # 3. Валидация аргументов через Pydantic-модель ввода.
     try:
@@ -83,7 +83,7 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
         return _error_result("invalid_argument", str(exc))
     except Exception:
         logger.exception("Ошибка вызова MCP-инструмента %s", name)
-        return _error_result("internal_error", f"Внутренняя ошибка инструмента {name}")
+        return _error_result("internal_error", f"Internal error in tool {name}")
     return result
 
 

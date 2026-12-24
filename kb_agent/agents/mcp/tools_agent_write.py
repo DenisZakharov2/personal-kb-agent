@@ -13,6 +13,7 @@ import hashlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
@@ -266,7 +267,7 @@ def kb_ingest_url_handler(_ctx: Any, args: IngestUrlInput) -> Any:
         return _error_result("validation_error", str(exc))
 
     # Определяем source_type и нормализуем source_id по URL.
-    parsed = __import__("urllib.parse").urlparse(url)
+    parsed = urlparse(url)
     host = (parsed.hostname or "").lower()
     if "youtube" in host or "youtu.be" in host:
         source_type = "youtube"

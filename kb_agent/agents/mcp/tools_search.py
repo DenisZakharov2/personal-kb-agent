@@ -365,14 +365,14 @@ def kb_get_note_handler(_ctx: Any, args: NoteInput) -> Any:
     _config, state, _llm = _get_env()
     note_id = args.note_id
     if not note_id:
-        return _error_result("invalid_argument", "Поле 'note_id' обязательно")
+        return _error_result("invalid_argument", "'note_id' is required")
     note = state.get_note(note_id)
     if note is None:
-        return _error_result("not_found", f"Заметка с ID {note_id} не найдена")
+        return _error_result("not_found", f"Note with ID {note_id} not found")
     if bool(note.get("is_private", 0)):
         return _error_result(
             "forbidden",
-            f"Заметка {note_id} помечена как приватная и недоступна внешнему агенту через MCP.",
+            f"Note {note_id} is marked private and is not available to an external agent via MCP.",
         )
 
     note_output = NoteOutput(
@@ -496,7 +496,7 @@ def kb_list_proposals_handler(_ctx: Any, args: ListProposalsInput) -> Any:
     if status not in allowed:
         return _error_result(
             "invalid_argument",
-            f"Недопустимый статус: {status}. Доступны: {', '.join(allowed)}.",
+            f"Invalid status: {status}. Allowed: {', '.join(allowed)}.",
         )
     rows = state.list_proposals(status=status)
     proposal_items = [
@@ -545,10 +545,10 @@ def kb_get_proposal_handler(_ctx: Any, args: GetProposalInput) -> Any:
     _config, state, _llm = _get_env()
     proposal_id = args.proposal_id
     if not proposal_id:
-        return _error_result("invalid_argument", "Поле 'proposal_id' обязательно")
+        return _error_result("invalid_argument", "'proposal_id' is required")
     row = state.get_proposal(proposal_id)
     if row is None:
-        return _error_result("not_found", f"Предложение с ID {proposal_id} не найдено")
+        return _error_result("not_found", f"Proposal with ID {proposal_id} not found")
     output = {
         "proposal_id": row["proposal_id"],
         "target": row["target"],
@@ -594,7 +594,7 @@ def kb_metrics_handler(_ctx: Any, args: SourcesStatusInput) -> Any:
         metrics = MetricsOutput(**get_metrics(state)).model_dump()
     except Exception as exc:
         logger.exception("Ошибка получения метрик")
-        return _error_result("internal_error", f"Не удалось получить метрики: {exc}")
+        return _error_result("internal_error", f"Failed to compute metrics: {exc}")
     text = "## Метрики базы знаний\n```json\n" + json_dumps(metrics) + "\n```"
     return (
         [TextContent(type="text", text=text)],
@@ -612,7 +612,7 @@ def kb_semantic_search_handler(_ctx: Any, args: SemanticSearchInput) -> Any:
     config, state, _llm = _get_env()
     query = args.query or ""
     if not query:
-        return _error_result("invalid_argument", "Поле 'query' обязательно")
+        return _error_result("invalid_argument", "'query' is required")
     limit = max(1, min(args.limit, 50))
     min_similarity = max(0.0, min(args.min_similarity, 1.0))
     from kb_agent.agents.mcp_server import EmbeddingEngine as _MEmbeddingEngine
@@ -625,7 +625,7 @@ def kb_semantic_search_handler(_ctx: Any, args: SemanticSearchInput) -> Any:
     if not semantic_engine.is_available():
         return _error_result(
             "internal_error",
-            "sentence-transformers не установлен. Установите: pip install sentence-transformers",
+            "sentence-transformers is not installed. Install it: pip install sentence-transformers",
         )
     try:
         semantic_results = semantic_engine.semantic_search(
@@ -670,7 +670,7 @@ def kb_semantic_search_handler(_ctx: Any, args: SemanticSearchInput) -> Any:
         )
     except Exception as exc:
         logger.exception("Ошибка семантического поиска")
-        return _error_result("internal_error", f"Ошибка семантического поиска: {exc}")
+        return _error_result("internal_error", f"Semantic search error: {exc}")
 
 
 @register_tool(
@@ -683,7 +683,7 @@ def kb_hybrid_search_handler(_ctx: Any, args: HybridSearchInput) -> Any:
     config, state, _llm = _get_env()
     query = args.query or ""
     if not query:
-        return _error_result("invalid_argument", "Поле 'query' обязательно")
+        return _error_result("invalid_argument", "'query' is required")
     limit = max(1, min(args.limit, 50))
     min_similarity = max(0.0, min(args.min_similarity, 1.0))
     fts_limit = max(1, min(args.fts_limit, 100))
@@ -698,7 +698,7 @@ def kb_hybrid_search_handler(_ctx: Any, args: HybridSearchInput) -> Any:
     if not hybrid_engine.is_available():
         return _error_result(
             "internal_error",
-            "sentence-transformers не установлен. Установите: pip install sentence-transformers",
+            "sentence-transformers is not installed. Install it: pip install sentence-transformers",
         )
     try:
         hybrid_results = hybrid_engine.hybrid_search(
@@ -746,7 +746,7 @@ def kb_hybrid_search_handler(_ctx: Any, args: HybridSearchInput) -> Any:
         )
     except Exception as exc:
         logger.exception("Ошибка гибридного поиска")
-        return _error_result("internal_error", f"Ошибка гибридного поиска: {exc}")
+        return _error_result("internal_error", f"Hybrid search error: {exc}")
 
 
 @register_tool(
@@ -759,7 +759,7 @@ def kb_ask_with_sources_handler(_ctx: Any, args: AskWithSourcesInput) -> Any:
     config, state, llm = _get_env()
     query = args.query or ""
     if not query:
-        return _error_result("invalid_argument", "Поле 'query' обязательно")
+        return _error_result("invalid_argument", "'query' is required")
     limit = max(1, min(args.limit, 20))
     alpha_value = max(0.0, min(1.0, args.alpha))
     ask_engine = SearchEngine(config, state, llm)

@@ -53,7 +53,7 @@ class TestNoConfirmOrWriteApplyTools:
 
         assert isinstance(result, CallToolResult)
         assert result.isError is True
-        assert "Неизвестный инструмент" in result.content[0].text
+        assert "Unknown tool" in result.content[0].text
 
 
 class TestPendingProposalSecurityFields:

@@ -60,4 +60,4 @@ class TestMcpInitialize:
         assert isinstance(result_note, CallToolResult)
         assert result_note.isError is True
         assert result_note.content[0].type == "text"
-        assert "не найдена" in result_note.content[0].text
+        assert "not found" in result_note.content[0].text
