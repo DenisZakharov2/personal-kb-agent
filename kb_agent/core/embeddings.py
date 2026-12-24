@@ -499,7 +499,7 @@ class EmbeddingEngine:
             result = self.embed(chunk_text_val)
             if result is None:
                 continue
-            from kb_agent.core.vector_math import pack_vector
+            from kb_agent.utils.vector_math import pack_vector
 
             embedding_blob = pack_vector(result.embedding)
             chunk_rows.append(
@@ -563,7 +563,7 @@ class EmbeddingEngine:
         if not chunk_rows:
             return []
 
-        from kb_agent.core.vector_math import cosine_scores_matrix
+        from kb_agent.utils.vector_math import cosine_scores_matrix
 
         vectors: list[bytes] = []
         chunk_infos: list[dict] = []

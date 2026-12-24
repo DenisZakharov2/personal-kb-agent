@@ -17,8 +17,8 @@ from typing import Any
 
 from kb_agent.config import AppConfig
 from kb_agent.core.proactive_insights import ProactiveInsightEngine
-from kb_agent.core.vector_math import pack_vector
 from kb_agent.storage.state import StateManager
+from kb_agent.utils.vector_math import pack_vector
 
 
 def _utc_now() -> str:

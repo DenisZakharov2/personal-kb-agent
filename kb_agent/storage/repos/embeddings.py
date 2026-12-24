@@ -10,9 +10,9 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from kb_agent.core.vector_math import cosine_scores_matrix, pack_vector
 from kb_agent.storage.db import Database
 from kb_agent.utils.logger import setup_logger
+from kb_agent.utils.vector_math import cosine_scores_matrix, pack_vector
 
 logger = setup_logger("kb_agent.storage.repos.embeddings")
 

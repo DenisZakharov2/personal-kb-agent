@@ -11,10 +11,10 @@
 from __future__ import annotations
 
 from kb_agent.core.embeddings import EmbeddingEngine, _cosine_similarity
-from kb_agent.core.vector_math import cosine_scores_matrix
 from kb_agent.processing.llm_client import LLMClient
 from kb_agent.storage.state import StateManager
 from kb_agent.utils.logger import setup_logger
+from kb_agent.utils.vector_math import cosine_scores_matrix
 
 logger = setup_logger("kb_agent.core.memory")
 
@@ -56,7 +56,7 @@ class MemoryEngine:
         if engine is not None and engine.is_available():
             result = engine.embed(content, is_query=False)
             if result is not None:
-                from kb_agent.core.vector_math import pack_vector
+                from kb_agent.utils.vector_math import pack_vector
 
                 embedding_blob = pack_vector(result.embedding)
                 embedding_model = result.model
@@ -182,7 +182,7 @@ class MemoryEngine:
                         # Дописываем кэш в БД для будущих вызовов — обновляем на месте,
                         # не создавая новую строку agent_memories.
                         try:
-                            from kb_agent.core.vector_math import pack_vector
+                            from kb_agent.utils.vector_math import pack_vector
 
                             blob = pack_vector(embedded.embedding) if embedded is not None else None
                             if blob is not None:

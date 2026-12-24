@@ -24,7 +24,6 @@ from typing import Any
 from pydantic import BaseModel, Field, ValidationError
 
 from kb_agent.config import AppConfig, get_prompt_text
-from kb_agent.core.vector_math import cosine_scores_matrix, pack_vector, unpack_vector
 from kb_agent.storage.proactive import (
     build_project_embedding_text,
     effective_cooldown_days,
@@ -32,6 +31,7 @@ from kb_agent.storage.proactive import (
 from kb_agent.storage.state import StateManager
 from kb_agent.utils.language import detect_language
 from kb_agent.utils.logger import setup_logger
+from kb_agent.utils.vector_math import cosine_scores_matrix, pack_vector, unpack_vector
 
 logger = setup_logger("kb_agent.core.proactive_insights")
 
