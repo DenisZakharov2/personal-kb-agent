@@ -41,6 +41,9 @@ class RecallInput(BaseModel):
     min_importance: int = Field(default=1, ge=1, le=5, description="Минимальная важность (1–5)")
     include_kb: bool = Field(default=True, description="Искать также в основной базе знаний")
     namespace: str = Field(default="default", max_length=64, description="Пространство имён памяти")
+    agent_id: str | None = Field(
+        default=None, max_length=128, description="Идентификатор агента-источника факта"
+    )
 
 
 class ForgetInput(BaseModel):
@@ -78,6 +81,9 @@ def kb_remember_handler(_ctx: Any, args: RememberInput) -> Any:
         importance=importance,
         session_id=session_id,
         ttl_days=ttl_days,
+        namespace=args.namespace,
+        agent_id=args.agent_id or "",
+        source_note_ids=args.source_note_ids or None,
     )
     lines = [
         "## Факт сохранён в память агента",
@@ -116,6 +122,8 @@ def kb_recall_handler(_ctx: Any, args: RecallInput) -> Any:
         limit=limit,
         min_importance=min_importance,
         include_kb=bool(include_kb),
+        namespace=args.namespace,
+        agent_id=args.agent_id,
     )
     memories = recalled["memories"]
     lines = [f"## Воспоминания по запросу: {query}", f"Найдено: {len(memories)}", ""]

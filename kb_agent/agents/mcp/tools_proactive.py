@@ -18,8 +18,6 @@ from kb_agent.agents.mcp.helpers import _error_result, _ok_text
 from kb_agent.agents.mcp.registry import ToolTier, register_tool
 from kb_agent.agents.mcp.runtime import _runtime
 from kb_agent.config import AppConfig
-from kb_agent.core.vector_math import pack_vector
-from kb_agent.storage.proactive import build_project_embedding_text
 from kb_agent.storage.state import StateManager
 
 
@@ -285,47 +283,13 @@ def kb_ack_insight_handler(_ctx: Any, args: AckInsightInput) -> Any:
     input_model=UpsertProjectContextInput,
 )
 def kb_upsert_project_context_handler(_ctx: Any, args: UpsertProjectContextInput) -> Any:
-    config, state, _llm = _get_env()
+    _config, state, _llm = _get_env()
     # Поля, переданные явно (model_fields_set); остальные — None = не трогать существующее.
     provided = args.model_fields_set
-    emb_blob: bytes | None = None
-    text_fields_provided = bool(
-        provided
-        & {
-            "chosen_approach",
-            "known_risks",
-            "open_questions",
-            "constraints",
-            "key_entities",
-            "related_topics",
-        }
-    )
-    try:
-        emb_engine = _runtime.get_embedding_engine(config)
-        if emb_engine.is_available():
-            text = build_project_embedding_text(
-                {
-                    "title": args.title,
-                    "goal": args.goal,
-                    "chosen_approach": args.chosen_approach
-                    if "chosen_approach" in provided
-                    else None,
-                    "known_risks": args.known_risks if "known_risks" in provided else None,
-                    "open_questions": args.open_questions if "open_questions" in provided else None,
-                    "constraints": args.constraints if "constraints" in provided else None,
-                    "key_entities": args.key_entities if "key_entities" in provided else None,
-                }
-            )
-            res = emb_engine.embed(text, is_query=False)
-            if res is not None and getattr(res, "embedding", None):
-                emb_blob = pack_vector(getattr(res, "embedding"))  # noqa: B009
-    except Exception:  # noqa: BLE001
-        emb_blob = None
-
-    # Если меняются текстовые поля, но новый эмбеддинг не передан явно — сбросить старый.
-    if text_fields_provided and emb_blob is None:
-        emb_blob = None
-
+    # Сначала сливаем переданные поля в БД с embedding_blob=None — это сбрасывает
+    # устаревший вектор при изменении текстовых полей (title/goal/списочных).
+    # Пересчёт вектора происходит лениво в _ensure_project_embedding при следующем
+    # сканировании (не затираем непереданные поля ни в БД, ни в тексте эмбеддинга).
     try:
         project = state.proactive.upsert_project(
             slug=args.slug,
@@ -338,7 +302,7 @@ def kb_upsert_project_context_handler(_ctx: Any, args: UpsertProjectContextInput
             key_entities=args.key_entities if "key_entities" in provided else None,
             related_topics=args.related_topics if "related_topics" in provided else None,
             priority=args.priority,
-            embedding_blob=emb_blob,
+            embedding_blob=None,
         )
     except ValueError as exc:
         return _error_result("invalid_argument", str(exc))

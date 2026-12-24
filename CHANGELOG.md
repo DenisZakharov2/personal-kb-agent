@@ -5,13 +5,36 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект следует [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.7.3] - 2026-12-24
+
+### Исправления из независимого аудита (CodereviewKB/1.md, блоки R0/P0/P1/P2/L1/D1/T1)
+- **R0-01:** бэкап SQLite только при реальной миграции (`0 < current_version < SCHEMA_VERSION`), не плодить `.bak.*.db` на актуальной/свежей БД.
+- **R0-02:** `LIKE ... ESCAPE '\'` + экранирование `\`, `%`, `_`; нормализация пробелов/регистра в тегах в `repos/notes.py` и `repos/memory.py`.
+- **R0-03:** `reindex`/`reconcile` пробрасывают `is_private`/`is_archived` в `index_note` (приватность не сбрасывается).
+- **R0-04:** `update_memory_embedding` (update на месте, не дубль строк), `_final_score` удаляется во всех ветках `_rerank`.
+- **R0-05:** `complete_stream` использует `yield from` (спан на всём стриме); `_probe_local_ollama_model` только loopback, без `/v1`, `trust_env=False`; реальный `base_url` вместо хардкода.
+- **P0-03:** Web UI — оптимистичная ревизия в `approve` (409 при конфликте), `snooze_days` валидация 1..365 (422), закрытый `<h2>`, убран `testserver` из дефолта allowed_hosts, `host` из `run_webui` в TrustedHostMiddleware, `is_loopback_host`.
+- **P0-05:** `kb_ingest_url` полноценное извлечение URL через общую `url_fetch.fetch_and_extract_url` (safe_fetch_bytes, профильные коллекторы), реальный `raw_hash`/`raw_text`, дедупликация по `norm_source_id`; `capture` — дедупликация по `norm_source_id`, не класть текст ошибки в `raw_queue`, единый `title` в `capture_text`, User-Agent с версией.
+- **P0-06:** `semantic_search_chunks` — размерность из запроса, фильтрация блобов с warning; `embed_notes(force=...)` пересчёт при смене модели/отсутствии чанков.
+- **P1-01:** `read_resource` в `run_in_executor`, `kb://moc` только в памяти (`include_private=False`), `is_loopback_host` в HTTP-транспорте MCP.
+- **P1-02:** `namespace`/`agent_id`/`source_note_ids` в remember/recall; `best_chunk_text` в context_pack; приватность связанных заметок; `note_id` во frontmatter + реальный `content_hash` в `kb_draft_note`.
+- **P1-03:** `title`/`goal` в `text_fields_changed` (`upsert_project` сбрасывает embedding_blob); ленивый пересчёт эмбеддинга проекта в MCP.
+- **P1-04:** `"MOC"` в `SERVICE_DIRS`, `"Архив"` в `IGNORED_DIRS` vault_sync.
+- **P1-05:** `PendingManager(state, config=config)`; `merged_into` обновляется в `--dry-run`.
+- **P1-06:** Telethon `connect`/`is_user_authorized` в `try/finally`, `None` при неавторизации; `MOC_SYSTEM_PROMPT` анти-инъекция; `_load_profile_goals` fallback `active_goals`/`goal`.
+- **P2-05:** исправлен двойной подсчёт `skipped`, сводка по всем 7 типам источников.
+- **P2-06/P2-07:** `check_text_hygiene.py` в pre-commit и `ci.yml`; убрано дублирование между `ci.yml` и `quality.yml`.
+- **L1-01/L1-02:** лингвистические исправления, скрипт `scripts/check_text_hygiene.py` (код 0).
+- **D1:** `AGENTS.md`, `README.en.md`, `CONTRIBUTING.md`, `docs/architecture.md` актуализированы под v0.7.x.
+- **T1:** регрессионные тесты `tests/test_v071_*.py`.
+
 ## [0.7.2] - 2026-12-23
 
 ### Исправления из аудита v0.7.1 (блоки 1–5)
 - **Тесты:** `tests/test_v071_proactive_fixes.py` и `tests/test_v071_webui_fixes.py` — регрессионные тесты на `_embed_text_blob` (embedding/vector/res), `_load_note_entities_map` (JOIN e.id + aliases), `_maybe_seed_from_profile` (user.goal), `upsert_project` (None/[]/сброс embedding_blob), `ack_insight(include_private=False)`, приватность `/api/graph`, формы CSRF+revision, `note_page` без `&lt;br&gt;`, CSP nonce, `is_loopback_host("0.0.0.0") is False`.
 - **CI:** `check_versions_sync.py` добавлен в `ci.yml` и `quality.yml`; `sync-check` проверяет все 10 промптов.
 - **P2-9:** `datetime(created_at)` вместо строкового сравнения дат в `proactive.py`.
-- **L1:** лингвистические исправления (карта «проект–сущность», кодирует текст, existen → существуют, graza → графа, и back → и обратно, Дата digest, многшаговых, Найдённые, код-фесами, на_confirm, sources-page, со состоянием, базы знаний ТГК, письмо или закладку); CHANGELOG v0.4.1; `youtube-transcripts.md`; синхрония `summarize_prompt.md` config↔resources.
+- **L1:** лингвистические исправления (карта «проект–сущность», кодирует текст, existen → существуют, graza → графа, и back → и обратно, Дата digest, многшаговых, Найдённые, код-фесами, на_confirm, sources-page, со состоянием, базы знаний ТГК, письмо или закладку); CHANGELOG v0.4.1; `youtube-transcripts.md`; синхронизация `summarize_prompt.md` config↔resources.
 - **D1:** `AGENTS.md` (Web UI интерактивный, новые MCP-инструменты v0.7.0), `SECURITY.md` (версия 0.7.x), `README.md` (`capture url` → `capture`, имя MCP-сервера `kb-agent`), `.cursorignore`.
 
 ## [0.7.0] - 2026-12-22

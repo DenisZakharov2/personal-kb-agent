@@ -209,8 +209,11 @@ class EmbeddingEngine:
             logger.error("Ошибка кодирования текста: %s", exc)
             return None
 
-    def embed_notes(self, state: StateManager) -> dict[str, int]:
+    def embed_notes(self, state: StateManager, force: bool = False) -> dict[str, int]:
         """Переиндексирует все заметки: считает эмбеддинги и сохраняет в БД.
+
+        При ``force=True`` пересчитывает эмбеддинги и чанки даже для уже
+        проиндексированных заметок (если сменилась модель или отсутствуют чанки).
 
         Возвращает статистику: {"indexed": N, "skipped": N, "errors": N}.
         """
@@ -227,9 +230,10 @@ class EmbeddingEngine:
         for note in notes:
             note_id = note["note_id"]
             existing = state.get_embedding(note_id)
-            if existing is not None:
+            if existing is not None and not force:
                 stats["skipped"] += 1
                 continue
+            # force=True — всегда пересчитываем эмбеддинг и чанки (DoD P0-06).
 
             content = note.get("content") or ""
             if not content.strip():
@@ -549,7 +553,6 @@ class EmbeddingEngine:
 
         vectors: list[bytes] = []
         chunk_infos: list[dict] = []
-        dims = set()
         for row in chunk_rows:
             blob = row["embedding_blob"]
             if blob is None:
@@ -566,17 +569,42 @@ class EmbeddingEngine:
                     "model": row["model"],
                 }
             )
-            dims.add(int(row["dimension"] or 384))
 
         if not vectors:
             return []
 
-        dim = max(dims)  # все векторы должны быть одной размерности
-        scores = cosine_scores_matrix(vectors, result.embedding, dim)
+        # Размерность берём из эмбеддинга запроса (не max по хранимым блобам),
+        # чтобы не падать на смешанных размерностях (384 vs 768).
+        dim = len(result.embedding)
+        # Фильтруем блобы чанков с несовпадающей размерностью.
+        valid_vectors: list[bytes] = []
+        valid_infos: list[dict] = []
+        skipped_chunks = 0
+        for info, blob in zip(chunk_infos, vectors):
+            if len(blob) != dim * 4:
+                skipped_chunks += 1
+                logger.warning(
+                    "Пропущен чанк %s с размерностью %s, ожидается %s",
+                    info["chunk_id"],
+                    len(blob) // 4,
+                    dim,
+                )
+                continue
+            valid_vectors.append(blob)
+            valid_infos.append(info)
+
+        if not valid_vectors:
+            if skipped_chunks:
+                logger.warning(
+                    "Все %d чанков пропущены из-за несовпадения размерности", skipped_chunks
+                )
+            return []
+
+        scores = cosine_scores_matrix(valid_vectors, result.embedding, dim)
 
         # Собираем scored чанки
         scored_chunks: list[tuple[float, dict]] = []
-        for info, sim in zip(chunk_infos, scores):
+        for info, sim in zip(valid_infos, scores):
             if sim >= min_similarity:
                 scored_chunks.append((sim, info))
 

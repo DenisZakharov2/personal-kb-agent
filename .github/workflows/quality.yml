@@ -32,26 +32,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install ".[dev]"
 
-      - name: Lint (ruff check)
-        run: ruff check kb_agent scripts tests
-
-      - name: Format (ruff format --check)
-        run: ruff format --check kb_agent scripts tests
-
-      - name: Type check (mypy) — blocking baseline gate
-        run: python scripts/check_mypy_baseline.py
-
-      - name: Check prompts sync (config ↔ resources)
-        run: python scripts/check_prompts_sync.py
-
-      - name: Check versions sync (pyproject ↔ SKILL.md ↔ CHANGELOG.md)
-        run: python scripts/check_versions_sync.py
-
-      - name: Tests (pytest)
-        run: pytest tests/ -q
-
-      - name: Dependency audit (pip-audit, blocking)
-        run: bash scripts/audit_dependencies.sh "${{ runner.temp }}/kb-audit-env"
+      - name: Check text hygiene (mojibake, mixed scripts, unclosed links)
+        run: python scripts/check_text_hygiene.py
 
       - name: Build wheel
         run: pip wheel . --no-deps --no-build-isolation

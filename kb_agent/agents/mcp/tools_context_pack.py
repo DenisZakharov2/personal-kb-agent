@@ -168,7 +168,7 @@ def kb_context_pack_handler(_ctx: Any, args: ContextPackInput) -> Any:
         hit = hit_by_id[nid]
         if seen_notes.get(nid, 0) >= 2:
             continue
-        text = hit.get("text") or hit.get("content") or ""
+        text = hit.get("best_chunk_text") or hit.get("text") or hit.get("content", "")
         if any(_jaccard_overlap(text, c.get("text", "")) > 0.75 for c in selected_chunks):
             continue
         seen_notes[nid] = seen_notes.get(nid, 0) + 1
@@ -248,6 +248,17 @@ def kb_context_pack_handler(_ctx: Any, args: ContextPackInput) -> Any:
             for link in links:
                 lt = link.get("link_type")
                 target = link.get("target_note_id")
+                if not target:
+                    continue
+                # Приватность: не раскрываем приватные связанные заметки в блоке
+                # сущностей/противоречий (инвариант include_private=False).
+                try:
+                    target_note = state.get_note(target)
+                    if target_note is None or int(target_note.get("is_private") or 0) == 1:
+                        continue
+                except Exception:
+                    logger.exception("Не удалось проверить приватность связанной заметки %s", target)
+                    continue
                 if lt == "contradicts" and include_contradictions:
                     contradictions_section.append(
                         {

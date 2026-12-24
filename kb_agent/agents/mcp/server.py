@@ -33,6 +33,7 @@ from kb_agent.agents.mcp.registry import REGISTRY, get_spec
 from kb_agent.agents.mcp.resources import register_resources_handlers
 from kb_agent.agents.mcp.runtime import reset_runtime, run_in_executor
 from kb_agent.utils.logger import setup_logger
+from kb_agent.webui.security import is_loopback_host
 
 logger = setup_logger("kb_agent.mcp.server")
 
@@ -136,7 +137,7 @@ async def _run_http(host: str, port: int) -> None:
     token = os.environ.get("KB_MCP_TOKEN", "")
 
     # Инвариант безопасности: не-loopback без токена — запрет.
-    is_loopback = host in ("127.0.0.1", "localhost", "::1")
+    is_loopback = is_loopback_host(host)
     if not is_loopback and not token:
         raise RuntimeError(
             "KB_MCP_TOKEN обязателен для не-loopback хоста. "

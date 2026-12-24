@@ -24,12 +24,19 @@ from kb_agent.webui.security import (
     add_security_middleware,
     add_trusted_host_middleware,
     get_auth_token,
+    is_loopback_host,
 )
 
 logger = setup_logger("kb_agent.webui")
 
 
-def create_app(config: AppConfig | None = None, state: StateManager | None = None) -> Any:
+def create_app(
+    config: AppConfig | None = None,
+    state: StateManager | None = None,
+    *,
+    host: str | None = None,
+    allowed_hosts: list[str] | None = None,
+) -> Any:
     """Создаёт FastAPI-приложение; без extra webui — понятная ошибка."""
     try:
         from fastapi.responses import HTMLResponse, JSONResponse  # noqa: F401
@@ -55,8 +62,9 @@ def create_app(config: AppConfig | None = None, state: StateManager | None = Non
 
     auth_token = get_auth_token()
 
-    # Безопасность: TrustedHostMiddleware + Bearer-токен + заголовки.
-    add_trusted_host_middleware(app)
+    # Безопасность: TrustedHostMiddleware (учитывает host из run_webui) +
+    # Bearer-токен + заголовки.
+    add_trusted_host_middleware(app, host=host, allowed_hosts=allowed_hosts)
     add_security_middleware(app, auth_token)
 
     # Подключаем маршруты.
@@ -80,11 +88,11 @@ def run_webui(
         raise RuntimeError(
             "Web UI недоступен: установите extra webui (pip install '.[webui]')"
         ) from exc
-    if host not in ("127.0.0.1", "localhost", "::1") and not get_auth_token():
+    if not is_loopback_host(host) and not get_auth_token():
         raise RuntimeError(
             "Запуск Web UI на не-loopback адресе запрещён без переменной окружения KB_WEBUI_TOKEN"
         )
-    app = create_app(config=config, state=state)
+    app = create_app(config=config, state=state, host=host)
     uvicorn.run(app, host=host, port=port)
 
 

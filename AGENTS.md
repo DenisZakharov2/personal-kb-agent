@@ -22,6 +22,7 @@ ruff check .
 python scripts/check_mypy_baseline.py
 python scripts/check_prompts_sync.py
 python scripts/check_versions_sync.py
+python scripts/check_text_hygiene.py
 ```
 
 ## Ненарушимые инварианты безопасности и архитектуры
@@ -31,9 +32,9 @@ python scripts/check_versions_sync.py
 4. **Оборачивание заметок для LLM:** Содержимое заметок, передаваемое в LLM или возвращаемое через MCP (`kb_get_note`), считается недоверенными данными (`<untrusted_note>...</untrusted_note>`).
 5. **Безопасность провайдеров:** `is_local_provider(provider, base_url)` проверяет реальный хост `base_url` через `ipaddress.is_loopback`, а не только имя провайдера.
 6. **Транзакции SQLite:** Многошаговые изменения состояния (`PendingManager.confirm_change`, активация версий промптов) выполняются в `BEGIN IMMEDIATE` с `SAVEPOINT` для атомарного отката. Бэкап SQLite выполняется только через `sqlite3.Connection.backup()` или после `PRAGMA wal_checkpoint(TRUNCATE)`.
-7. **Синхронность промптов:** При правке любого файла в `config/prompts/` обязательно обновите копию в `kb_agent/resources/prompts/` и проверьте `python scripts/check_prompts_sync.py`.
+7. **Синхронность промптов:** Единый источник дефолтных системных промптов — `kb_agent/resources/prompts/` (упаковано в пакет, проверяется `check_prompts_sync.py`). `config/prompts/` — только пользовательские оверрайды. При правке любого дефолтного промпта в `kb_agent/resources/prompts/` обязательно синхронизировать копию в `config/prompts/` (и наоборот — для оверрайдов) и проверять `python scripts/check_prompts_sync.py`.
 8. **3-уровневая модель MCP-инструментов:**
-   - *Read-only* (доступны сразу): `kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`, `kb_recall`, `kb_semantic_search`, `kb_hybrid_search`, `kb_ask_with_sources`, `kb_get_entity`, `kb_graph_neighbors`, `kb_metrics`, `kb_pull_proactive_insights`.
-   - *Direct write / vault generation* (пишут в память/граф/vault без `confirm`, но с rate limit и проверкой приватности): `kb_remember`, `kb_forget`, `kb_summarize_session`, `kb_detect_contradictions`, `kb_digest`, `kb_moc`, `kb_export_graph`, `kb_configure_proactive_insights`, `kb_ack_insight`, `kb_upsert_project_context`, `kb_draft_note`, `kb_ingest_url`, `kb_append_to_note`, `kb_link_notes`.
-   - *Human-confirmed pending writes* (создают `pending_changes`, применяются только человеком через `kb-agent confirm <id>`): `kb_add_source`, `kb_remove_source`, `kb_enable_source`, `kb_update_profile`, `kb_revert_prompt`, `kb_reject_proposal`, `kb_propose_merge`.
+   - *Read-only* (доступны сразу): `kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`, `kb_recall`, `kb_context_pack`, `kb_semantic_search`, `kb_hybrid_search`, `kb_ask_with_sources`, `kb_get_entity`, `kb_graph_neighbors`, `kb_metrics`, `kb_pull_proactive_insights`.
+   - *Direct write / vault generation* (пишут в память/граф/vault без `confirm`, но с rate limit и проверкой приватности): `kb_remember`, `kb_forget`, `kb_summarize_session`, `kb_detect_contradictions`, `kb_digest`, `kb_moc`, `kb_export_graph`, `kb_configure_proactive_insights`, `kb_ack_insight`, `kb_upsert_project_context`, `kb_draft_note`, `kb_ingest_url`, `kb_link_notes`.
+   - *Human-confirmed pending writes* (создают `pending_changes`, применяются только человеком через `kb-agent confirm <id>`): `kb_add_source`, `kb_remove_source`, `kb_enable_source`, `kb_update_profile`, `kb_revert_prompt`, `kb_reject_proposal`, `kb_propose_merge`, `kb_append_to_note`.
 9. **Безопасность путей:** При чтении локальных файлов запрещены symlink-выходы за корень (`is_relative_to`), а при записи в vault и config — только атомарная запись (`mkstemp` + `fsync` + `os.replace`) внутри разрешённых директорий.

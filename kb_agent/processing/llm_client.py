@@ -18,6 +18,7 @@ import re
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
+from urllib.parse import urlparse
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
@@ -37,7 +38,7 @@ class SummaryData(BaseModel):
     """
 
     title: str = Field(default="Без названия", description="Краткий заголовок заметки")
-    content: str = Field(default="", description="Полный текст заметки в формате Markdown")
+    content: str = Field(default="", description="Полный текст заметки в формате обычного текста (без markdown-разметки)")
     tags: list[str] = Field(default_factory=list, description="Теги (до 10)")
     topic: str = Field(default="Общее", description="Одна из тем профиля пользователя")
     entities: list[str] = Field(
@@ -132,24 +133,48 @@ class LLMResponse:
     error: str | None = None
 
 
-def _probe_local_ollama_model() -> str | None:
-    """Первая доступная модель локального Ollama или None (P3 local-only).
+def _normalize_ollama_base_url(base_url: str) -> str:
+    """Убирает завершающий ``/v1`` (и ``/``) из базового URL Ollama."""
+    parsed = urlparse(base_url)
+    path = parsed.path
+    while path.endswith("/") and len(path) > 1:
+        path = path[:-1]
+    path = path.removesuffix("/v1")
+    return parsed._replace(path=path).geturl()
 
-    Базовый URL берётся из ``KB_OPENAI_BASE_URL``, иначе ``http://localhost:11434``.
+
+def _is_loopback_hostname(hostname: str | None) -> bool:
+    """True, если хост — loopback (127.0.0.1, localhost, ::1)."""
+    if not hostname:
+        return False
+    return hostname in ("127.0.0.1", "localhost", "::1")
+
+
+def _probe_local_ollama_model() -> tuple[str | None, str | None]:
+    """Первая доступная модель локального Ollama + нормализованный base_url.
+
+    Пробуем только loopback-хост; иначе возвращаем (None, None), чтобы не
+    слать внешний GET-запрос. Нормализуем base_url (убираем /v1) перед
+    добавлением /api/tags.
     """
     base_url = os.environ.get("KB_OPENAI_BASE_URL", "http://localhost:11434").rstrip("/")
+    parsed = urlparse(base_url)
+    if not _is_loopback_hostname(parsed.hostname):
+        return None, None
+    probe_url = _normalize_ollama_base_url(base_url) + "/api/tags"
     try:
         with httpx.Client(timeout=0.5, trust_env=False) as client:
-            response = client.get(f"{base_url}/api/tags")
+            response = client.get(probe_url)
             if response.status_code != 200:
-                return None
+                return None, None
             models = response.json().get("models") or []
             if models:
                 name = models[0].get("name")
-                return str(name) if name else None
+                normalized = _normalize_ollama_base_url(base_url)
+                return (str(name) if name else None), normalized
     except Exception:  # noqa: BLE001 - проба не должна ломать создание клиента
-        return None
-    return None
+        return None, None
+    return None, None
 
 
 class LLMClient:
@@ -200,14 +225,14 @@ class LLMClient:
                 "true",
                 "yes",
             ):
-                local_model = _probe_local_ollama_model()
-                if local_model:
+                local_model, local_base_url = _probe_local_ollama_model()
+                if local_model and local_base_url:
                     logger.info(
                         "API ключ не задан: переключаюсь на локальный Ollama (модель %s)",
                         local_model,
                     )
                     self.provider = "ollama"
-                    self.base_url = "http://localhost:11434/v1"
+                    self.base_url = local_base_url + "/v1"
                     self.model = local_model
                     self.is_local = True
                 else:
@@ -590,7 +615,7 @@ class LLMClient:
         from kb_agent.utils.observability import llm_span
 
         with llm_span("llm.complete_stream", model=model, provider=self.provider):
-            return self._complete_stream_impl(
+            yield from self._complete_stream_impl(
                 messages, model=model, temperature=temperature, max_tokens=max_tokens
             )
 
@@ -856,7 +881,8 @@ class LLMClient:
                     "и верните структурированную заметку в формате JSON — только JSON, "
                     "без любого другого текста.\n"
                     "Обязательные поля: title (краткий заголовок), content (полный текст "
-                    "заметки в формате Markdown), tags (список тегов, массив строк), "
+                    "заметки в формате обычного текста без markdown-разметки), tags "
+                    "(список тегов, массив строк), "
                     f"topic (одна из допустимых тем{topics_hint}).\n"
                     "Опциональные поля: entities (список найденных сущностей — люди, "
                     "организации, места, концепты), key_claims (ключевые утверждения и "

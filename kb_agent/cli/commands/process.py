@@ -87,8 +87,10 @@ def process_run(
             typer.echo(f"Обработано в очереди: {proc['processed']}")
             typer.echo(f"Создано заметок: {proc['created']}")
             typer.echo(f"Обновлено заметок: {proc.get('updated', 0)}")
-            typer.echo(f"Пропущено (relevance): {proc.get('relevance_skipped', 0)}")
-            typer.echo(f"Пропущено (другое): {proc['skipped']}")
+            relevance_skipped = proc.get("relevance_skipped", 0)
+            other_skipped = max(0, proc["skipped"] - relevance_skipped)
+            typer.echo(f"Пропущено (relevance): {relevance_skipped}")
+            typer.echo(f"Пропущено (другое): {other_skipped}")
             typer.echo(f"Ошибок: {proc['failed']}")
             if result.get("catalog"):
                 typer.echo(f"Каталог: {result['catalog']}")
@@ -220,6 +222,8 @@ def process_reindex(
                 file_path=str(path),
                 content_hash=parsed["content_hash"],
                 revision=1,
+                is_private=1 if parsed.get("is_private") else 0,
+                is_archived=1 if parsed.get("is_archived") else 0,
             )
             seen_note_ids.append(note_id)
             indexed += 1
@@ -679,6 +683,8 @@ def process_reconcile(
                             file_path=str(path),
                             content_hash=parsed.get("content_hash"),
                             revision=1,
+                            is_private=1 if parsed.get("is_private") else 0,
+                            is_archived=1 if parsed.get("is_archived") else 0,
                         )
                         conn.execute(
                             "UPDATE raw_queue SET state = 'processed' WHERE id = ?",

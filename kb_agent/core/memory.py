@@ -39,6 +39,10 @@ class MemoryEngine:
         importance: int = 3,
         session_id: str | None = None,
         ttl_days: int | None = None,
+        *,
+        namespace: str = "default",
+        agent_id: str = "",
+        source_note_ids: list[str] | None = None,
     ) -> str:
         """Сохраняет факт (session_id также обновляет метаданные сессии).
 
@@ -64,6 +68,9 @@ class MemoryEngine:
             ttl_days=ttl_days,
             embedding_blob=embedding_blob,
             embedding_model=embedding_model,
+            namespace=namespace,
+            agent_id=agent_id,
+            source_note_ids=source_note_ids,
         )
 
     def forget(self, memory_id: str) -> bool:
@@ -83,17 +90,23 @@ class MemoryEngine:
         limit: int = 5,
         min_importance: int = 1,
         include_kb: bool = True,
+        namespace: str = "default",
+        agent_id: str | None = None,
     ) -> dict:
         """Вспоминает факты: FTS-recall → семантический boost → сессионный приоритет.
 
         session_id — жёсткий фильтр по сессии (как раньше); current_session_id —
         только приоритет (свои факты выше), без отсечения остальных.
+        namespace — изоляция памяти между агентами (только default и указанный).
+        agent_id — идентификатор агента-источника факта (пробрасывается в хранилище).
         """
         candidates = self.state.recall_memories(
             query=query,
             session_id=session_id,
             limit=max(limit * 3, limit),
             min_importance=min_importance,
+            namespace=namespace,
+            agent_id=agent_id,
         )
         memories = self._rerank(query, candidates, current_session_id)[:limit]
         kb_notes: list[dict] = []
@@ -154,7 +167,7 @@ class MemoryEngine:
                         ranked.sort(key=lambda m: m["_final_score"], reverse=True)
                 else:
                     # Fallback для старых записей без embedding_blob — считаем на лету
-                    # и дописываем кэш в БД.
+                    # и дописываем кэш в БД (update, а не insert — чтобы не плодить дубли).
                     def _score(memory: dict) -> float:
                         embedded = engine.embed(str(memory.get("content") or ""), is_query=False)
                         cosine = (
@@ -166,21 +179,16 @@ class MemoryEngine:
                         importance_norm = float(memory.get("importance") or 1) / 5.0
                         final = 0.7 * max(0.0, cosine) + 0.3 * importance_norm
                         memory["_final_score"] = final
-                        # Дописываем кэш в БД для будущих вызовов
+                        # Дописываем кэш в БД для будущих вызовов — обновляем на месте,
+                        # не создавая новую строку agent_memories.
                         try:
                             from kb_agent.core.vector_math import pack_vector
 
                             blob = pack_vector(embedded.embedding) if embedded is not None else None
                             if blob is not None:
-                                self.state.add_memory(
-                                    content=str(memory.get("content") or ""),
-                                    tags=str(memory.get("tags") or ""),
-                                    importance=int(memory.get("importance") or 3),
-                                    session_id=memory.get("session_id"),
-                                    ttl_days=None,
-                                    embedding_blob=blob,
-                                    embedding_model=engine.model_name,
-                                )
+                                mem_id = memory.get("memory_id")
+                                if mem_id:
+                                    self.state.update_memory_embedding(mem_id, blob)
                         except Exception:
                             logger.exception("Не удалось кэшировать эмбеддинг памяти в БД")
                         return final
@@ -190,7 +198,6 @@ class MemoryEngine:
                         ranked.sort(
                             key=lambda m: 0 if m.get("session_id") == current_session_id else 1
                         )
-                    return ranked
 
                 for m in ranked:
                     if "_final_score" not in m:
@@ -199,7 +206,7 @@ class MemoryEngine:
 
         if current_session_id:
             ranked.sort(key=lambda m: 0 if m.get("session_id") == current_session_id else 1)
-        # Удаляем вспомогательное поле перед возвратом
+        # Удаляем вспомогательное поле перед возвратом (во всех ветках).
         for m in ranked:
             m.pop("_final_score", None)
         return ranked

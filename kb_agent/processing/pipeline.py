@@ -179,7 +179,33 @@ class Pipeline:
         collection = run_collection(config=self.config, state=self.state)
         tg_stats = {"new": 0, "spam": 0, "existing": 0}
         yt_stats = {"new": 0, "skipped": 0, "with_subtitles": 0}
+        # Сводка по всем 7 типам источников (P2-05).
+        source_type_stats: dict[str, dict] = {}
+        TYPE_PREFIXES = (
+            ("tg_", "telegram"),
+            ("yt_", "youtube"),
+            ("rss_", "rss"),
+            ("web_", "web"),
+            ("x_", "x"),
+            ("gmail_", "gmail"),
+            ("local_", "local_files"),
+        )
         for sid, stats in collection.by_source.items():
+            source_type = stats.get("source_type")
+            if not source_type:
+                for prefix, tname in TYPE_PREFIXES:
+                    if sid.startswith(prefix):
+                        source_type = tname
+                        break
+            if not source_type:
+                source_type = sid
+            st = source_type_stats.setdefault(
+                source_type, {"new": 0, "skipped": 0, "failed": 0, "existing": 0}
+            )
+            st["new"] += stats.get("new", 0)
+            st["skipped"] += stats.get("skipped", 0)
+            st["failed"] += stats.get("failed", 0)
+            st["existing"] += stats.get("existing", 0)
             if sid.startswith("tg_"):
                 tg_stats["new"] += stats.get("new", 0)
                 tg_stats["spam"] += stats.get("spam", 0)
@@ -309,6 +335,7 @@ class Pipeline:
             "collection": {
                 "telegram": tg_stats,
                 "youtube": yt_stats,
+                "by_type": source_type_stats,
                 "errors": collection_errors,
             },
             "health": health,
@@ -371,7 +398,7 @@ class Pipeline:
                     consecutive_failures = 0
                     continue
 
-                # Определяем тип источника через registro источников с нормализацией префиксов.
+                # Определяем тип источника через реестр источников с нормализацией префиксов.
                 source_type = item["source_id"].split("_")[0]  # tg, yt, local, …
                 src = self.state.get_source(item["source_id"])
                 if src is not None:
@@ -800,8 +827,9 @@ def run_digest(config: AppConfig) -> str:
     lines.append("## Обработка очереди")
     lines.append(f"- Всего обработано: {proc['processed']}")
     lines.append(f"- Создано заметок: {proc['created']}")
-    lines.append(f"- Пропущено (relevance): {proc.get('relevance_skipped', 0)}")
-    lines.append(f"- Пропущено (другое): {proc['skipped']}")
+    relevance_skipped = proc.get("relevance_skipped", 0)
+    lines.append(f"- Пропущено (relevance): {relevance_skipped}")
+    lines.append(f"- Пропущено (другое): {max(0, proc['skipped'] - relevance_skipped)}")
     lines.append(f"- Ошибок: {proc['failed']}")
     lines.append("")
 

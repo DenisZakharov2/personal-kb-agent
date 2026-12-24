@@ -247,7 +247,7 @@ class TestMCPAndWebUIProactive(unittest.TestCase):
 
     def test_webui_endpoints_and_csrf_protection(self) -> None:
         _proj, ins = self._seed_insight()
-        app = create_app(config=self.config, state=self.state)
+        app = create_app(config=self.config, state=self.state, allowed_hosts=["testserver"])
         client = TestClient(app)
 
         # GET /api/insights/unread

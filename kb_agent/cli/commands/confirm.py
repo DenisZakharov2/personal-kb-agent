@@ -38,7 +38,7 @@ def confirm_command(
         False,
         "--yes",
         "-y",
-        help="Подтвердить без интерактивного вопроса (тogether with --revision)",
+        help="Подтвердить без интерактивного вопроса (together with --revision)",
     ),
 ) -> None:
     """Подтвердить и применить pending-запрос write-операции (человеческое подтверждение)."""
@@ -46,7 +46,7 @@ def confirm_command(
     state = StateManager(config.db_file)
     try:
         state.init_db()
-        pm = PendingManager(state)
+        pm = PendingManager(state, config=config)
         change = pm.get_change(change_id)
         if not change:
             result = {
@@ -58,21 +58,6 @@ def confirm_command(
                 _output_json(result)
             else:
                 typer.echo(f"Pending-запрос с change_id {change_id} не найден.")
-            raise typer.Exit(code=1)
-
-        if change["status"] != "pending":
-            result = {
-                "change_id": change_id,
-                "status": change["status"],
-                "message": f"Pending-запрос {change_id} уже имеет статус {change['status']} и не может быть подтверждён повторно.",
-            }
-            if json_output:
-                _output_json(result)
-            else:
-                typer.echo(
-                    f"Pending-запрос {change_id} уже имеет статус {change['status']} "
-                    f"и не может быть подтверждён повторно."
-                )
             raise typer.Exit(code=1)
 
         # Для JSON-вывода требуется явный --revision или --yes (безопасность от подмены ревизии).

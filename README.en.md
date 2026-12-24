@@ -114,7 +114,7 @@ kb-agent process digest
 | `1` | Collection/processing error | At least one source collection error or queue processing failure (partial success counts as error) |
 | `2` | Critical config error | Failed to load configuration (no profile, invalid paths, etc.) |
 
-On any failure, CLI prints an **Source Collection Errors:** block with `source_id` and error text for each failed source, and a separate **Queue Processing Errors** block if `processing_failed > 0`. JSON output (`--json`) contains `health` (per-source status) and `summary` (totals).
+On any failure, CLI prints a **Source Collection Errors:** block with `source_id` and error text for each failed source, and a separate **Queue Processing Errors** block if `processing_failed > 0`. JSON output (`--json`) contains `health` (per-source status) and `summary` (totals).
 
 ### 5. Working with Your Knowledge Base
 

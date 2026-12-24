@@ -416,6 +416,14 @@ class NotesRepository:
         return " OR ".join(terms)
 
     @staticmethod
+    def _escape_like(value: str) -> str:
+        """Экранирует спецсимволы LIKE в порядке: \\ → \\\\, % → \\%, _ → \\_."""
+        value = value.replace("\\", "\\\\")
+        value = value.replace("%", "\\%")
+        value = value.replace("_", "\\_")
+        return value
+
+    @staticmethod
     def _build_filters(
         *,
         source_id: str | None,
@@ -439,9 +447,16 @@ class NotesRepository:
                 tag = tag.strip().lower()
                 if not tag:
                     continue
-                # Экранируем % и _ для LIKE, иначе тег со спецсимволами ломает шаблон.
-                tag_esc = re.sub(r"([%_])", r"\\\1", tag)
-                conditions.append("',' || COALESCE(LOWER(n.tags), '') || ',' LIKE ?")
+                # Экранируем спецсимволы LIKE (\ , %, _), иначе тег со спецсимволами
+                # ломает шаблон. Добавляем ESCAPE '\', иначе обратный слэш в SQLite
+                # не воспринимается как escape-символ.
+                tag_esc = NotesRepository._escape_like(tag)
+                # Нормализуем пробелы вокруг запятых и регистр обеих сторон сравнения:
+                # храним теги в нижнем регистре без пробелов, шаблон тоже приводим к
+                # нижнему регистру и без пробелов.
+                conditions.append(
+                    "',' || REPLACE(LOWER(COALESCE(n.tags, '')), ' ', '') || ',' LIKE ? ESCAPE '\\'"
+                )
                 params.append(f"%,{tag_esc},%")
         if date_from is not None:
             conditions.append("date(n.created_at) >= date(?)")

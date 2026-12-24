@@ -17,13 +17,14 @@ from typing import Any
 
 import typer
 
-from kb_agent.config import load_config
+from kb_agent.config import AppConfig, load_config
 from kb_agent.sources.local_files import _extract_text as _extract_local_text
-from kb_agent.sources.web import extract_web_page
+from kb_agent.sources.registry import normalize_source
+from kb_agent.sources.url_fetch import fetch_and_extract_url
 from kb_agent.storage.state import StateManager
 from kb_agent.storage.vault import VaultManager
 from kb_agent.utils.logger import setup_logger
-from kb_agent.utils.net_security import UnsafeURLError, safe_fetch_bytes, validate_public_url
+from kb_agent.utils.net_security import UnsafeURLError, validate_public_url
 
 logger = setup_logger("kb_agent.cli.commands.capture")
 
@@ -61,7 +62,7 @@ def capture_command(
             _capture_file(state, Path(target), topic_list)
         # 3. Иначе — свободный текст как быстрая заметка с .md-файлом в vault.
         else:
-            _capture_text(state, target, topic_list)
+            _capture_text(state, config, target, topic_list)
 
         if now:
             _process_now(state, config)
@@ -72,15 +73,14 @@ def capture_command(
 
 def _capture_url(state: StateManager, url: str, topic: list[str]) -> None:
     """Скачивает URL, извлекает текст и ставит в raw_queue с валидным raw_hash."""
-    from urllib.parse import urlparse
-
-    from kb_agent.sources.registry import normalize_source
-
     try:
         validate_public_url(url, resolve_dns=False)
     except UnsafeURLError as exc:
         typer.echo(f"Ошибка валидации URL: {exc}")
         raise typer.Exit(code=1)
+
+    # Нормализуем source_id по URL (telegram/youtube/web и т.д.).
+    from urllib.parse import urlparse
 
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower()
@@ -91,53 +91,50 @@ def _capture_url(state: StateManager, url: str, topic: list[str]) -> None:
     else:
         source_type = "web"
 
+    try:
+        norm_source_id, _, _ = normalize_source(source_type, url)
+    except ValueError:
+        norm_source_id = source_type
+
     external_id = parsed.netloc + parsed.path
-    if state.get_queue_item_by_external(source_type, external_id) is not None:
+    # Проверка дублей по norm_source_id (а не по source_type), чтобы разные
+    # типы источников не коллизировали на одинаковом external_id.
+    if state.get_queue_item_by_external(norm_source_id, external_id) is not None:
         typer.echo(f"URL уже в очереди: {url}")
         return
 
-    norm_source_id, _, _ = normalize_source(source_type, url)
-
-    # Скачиваем и извлекаем контент через safe_fetch_bytes + extract_web_page.
-    # Для YouTube/Telegram страница может не содержать извлекаемого текста —
-    # в этом случае пишем заглушку с уникальным хешем URL, чтобы raw_hash
-    # не был пустым (UNIQUE-ограничение) и raw_text не отбрасывался Relevance Gate.
-    raw_text = ""
-    title = url
+    # Извлекаем контент через общую helper-функцию (SSRF-защита, профильные
+    # коллекторы для YouTube/Telegram — через safe_fetch_bytes внутри).
     try:
-        raw_bytes, final_url, _encoding = safe_fetch_bytes(
-            url,
-            timeout=30.0,
-            headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) kb-agent/0.7.0"},
-        )
-        page = extract_web_page(raw_bytes.decode("utf-8", errors="replace"), final_url)
-        raw_text = str(page.get("text") or "").strip()
-        title = str(page.get("title") or url).strip()
-        if not raw_text:
-            raw_text = f"Захват URL: {url}\n\n(Контент не извлечён автоматически — требуется ручная обработка.)"
-            title = url
-    except (UnsafeURLError, Exception) as exc:  # noqa: BLE001
-        logger.debug("Не удалось извлечь контент для %s: %s", url, exc)
-        raw_text = f"Захват URL: {url}\n\n(Ошибка извлечения: {exc})"
-        title = url
+        extracted = fetch_and_extract_url(url)
+    except UnsafeURLError as exc:
+        typer.echo(f"Ошибка SSRF-валидации URL: {exc}")
+        raise typer.Exit(code=1)
+    except RuntimeError as exc:
+        # При ошибке скачивания/извлечения сообщаем пользователю и НЕ кладем
+        # текст ошибки в raw_queue на суммаризацию LLM.
+        typer.echo(f"Не удалось извлечь контент из URL: {exc}")
+        raise typer.Exit(code=1)
 
-    raw_hash = hashlib.sha256((title + raw_text).encode("utf-8")).hexdigest()
-    canonical_url = str(parsed.geturl())
+    title = extracted["title"] or url
+    if topic:
+        title = ",".join(topic)
 
+    canonical_url = extracted["canonical_url"]
     queue_id = state.enqueue(
         source_id=norm_source_id,
-        external_id=external_id,
+        external_id=extracted["external_id"],
         canonical_url=canonical_url,
-        title=",".join(topic) if topic else title,
-        raw_text=raw_text,
-        raw_hash=raw_hash,
+        title=title,
+        raw_text=extracted["raw_text"],
+        raw_hash=extracted["raw_hash"],
     )
     if queue_id is None:
-        typer.echo("URL уже существует в очереди (дубликат)")
+        typer.echo("URL уже существует в очереди (дубликат raw_hash)")
         return
     typer.echo(
         f"URL поставлен в очередь на индексацию\n"
-        f"queue_id: {queue_id}\nисточник: {source_type}\nURL: {url}"
+        f"queue_id: {queue_id}\nисточник: {extracted['source_type']}\nURL: {url}"
     )
 
 
@@ -156,11 +153,12 @@ def _capture_file(state: StateManager, path: Path, topic: list[str]) -> None:
         raise typer.Exit(code=1)
 
     external_id = str(path.resolve())
-    if state.get_queue_item_by_external("local_files", external_id) is not None:
+    norm_source_id, _, _ = normalize_source("local_files", str(path))
+    # Проверка дублей по norm_source_id.
+    if state.get_queue_item_by_external(norm_source_id, external_id) is not None:
         typer.echo(f"Файл уже в очереди: {path}")
         return
 
-    norm_source_id, _, _ = normalize_source("local_files", str(path))
     title = path.stem
     raw_hash = hashlib.sha256((title + content).encode("utf-8")).hexdigest()
 
@@ -178,8 +176,14 @@ def _capture_file(state: StateManager, path: Path, topic: list[str]) -> None:
     typer.echo(f"Файл поставлен в очередь на индексацию\nqueue_id: {queue_id}\nфайл: {path}")
 
 
-def _capture_text(state: StateManager, text: str, topic: list[str]) -> None:
-    """Сохраняет свободный текст как быструю текстовую заметку с .md-файлом в vault."""
+def _capture_text(
+    state: StateManager, config: AppConfig, text: str, topic: list[str]
+) -> None:
+    """Сохраняет свободный текст как быструю текстовую заметку с .md-файлом в vault.
+
+    Заголовок синхронизирован между .md-файлом и записью в SQLite (единая
+    переменная ``title``).
+    """
     import uuid
 
     raw_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -194,8 +198,8 @@ def _capture_text(state: StateManager, text: str, topic: list[str]) -> None:
     topic_str = ",".join(topic) if topic else "Capture"
     note_id = f"capture-{uuid.uuid4().hex[:12]}"
     now_iso = datetime.now(timezone.utc).isoformat()
+    title = f"Capture {now_iso[:16]}"
 
-    config = load_config()
     vault = VaultManager(config, state)
     file_path = vault.write_note(
         note_id=note_id,
@@ -205,7 +209,7 @@ def _capture_text(state: StateManager, text: str, topic: list[str]) -> None:
         canonical_url=None,
         published_at=None,
         received_at=now_iso,
-        title=f"Capture {now_iso[:16]}",
+        title=title,
         tags="capture",
         topic=topic_str,
         content=text,
@@ -213,7 +217,7 @@ def _capture_text(state: StateManager, text: str, topic: list[str]) -> None:
 
     state.index_note(
         note_id=note_id,
-        title=f"Capture {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')}",
+        title=title,
         tags="capture",
         topic=topic_str,
         content=text,

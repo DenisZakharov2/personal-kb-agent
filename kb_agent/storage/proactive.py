@@ -381,7 +381,7 @@ class ProactiveRepository:
         """Создаёт или обновляет контекст проекта по slug (BEGIN IMMEDIATE + SAVEPOINT).
 
         ``None`` в списковых полях означает «не трогать текущее значение» при обновлении;
-        ``[]`` — явная очистка поля. Если 어떤 из текстовых полей проекта меняется,
+        ``[]`` — явная очистка поля. Если любое из текстовых полей проекта меняется,
         ``embedding_blob`` сбрасывается в ``None`` (пересчитается лениво).
         """
         clean_slug = slugify(slug) or slug.strip().lower()
@@ -421,8 +421,12 @@ class ProactiveRepository:
 
         # Если хоть одно текстовое поле передано явно (не None) — сбрасываем эмбеддинг,
         # чтобы _ensure_project_embedding пересчитал вектор при следующем сканировании.
+        # title и goal входят в текст проекта для вектора, поэтому их изменение тоже
+        # сбрасывает embedding_blob.
         text_fields_changed = existing is not None and (
-            chosen_approach is not None
+            title is not None
+            or goal is not None
+            or chosen_approach is not None
             or known_risks is not None
             or open_questions is not None
             or constraints is not None

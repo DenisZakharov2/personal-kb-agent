@@ -494,6 +494,9 @@ class StateManager:
             source_note_ids=source_note_ids,
         )
 
+    def update_memory_embedding(self, memory_id: str, embedding_blob: bytes) -> None:
+        self._memory().update_memory_embedding(memory_id, embedding_blob)
+
     def touch_session(self, session_id: str) -> None:
         self._memory().touch_session(session_id)
 
@@ -514,6 +517,7 @@ class StateManager:
         min_importance: int = 1,
         namespace: str = "default",
         include_shared: bool = True,
+        agent_id: str | None = None,
     ) -> list[dict]:
         return self._memory().recall_memories(
             query,
@@ -522,6 +526,7 @@ class StateManager:
             min_importance,
             namespace=namespace,
             include_shared=include_shared,
+            agent_id=agent_id,
         )
 
     def list_memories(

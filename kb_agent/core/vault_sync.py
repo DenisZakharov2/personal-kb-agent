@@ -34,8 +34,9 @@ from kb_agent.utils.slug import slugify
 
 logger = setup_logger("kb_agent.core.vault_sync")
 
-# Папки/файлы, которые игнорируются при сканировании vault — единый фильтр из VaultManager.
-IGNORED_DIRS = SERVICE_DIRS
+# Папки/файлы, которые игнорируются при сканировании vault — единый фильтр из
+# VaultManager плюс папка «Архив» (не сканируется при vault_sync).
+IGNORED_DIRS = SERVICE_DIRS | {"Архив"}
 IGNORED_NAMES = SERVICE_FILES
 
 # Регулярка для wikilinks: [[note_id|title]] или [[Title]].

@@ -963,9 +963,12 @@ def init_schema(conn: sqlite3.Connection) -> int:
         "SELECT version FROM schema_version ORDER BY version DESC LIMIT 1"
     ).fetchone()
     current_version = row["version"] if row else 0
-    # Бэкап перед деструктивными миграциями только на существующей БД (current_version > 0),
-    # чтобы не плодить .bak.*.db на свежих установках.
-    if current_version > 0:
+    # Бэкап перед деструктивными миграциями только на существующей БД, которой
+    # ещё предстоит мигрировать (0 < current_version < SCHEMA_VERSION). На свежей
+    # БД (current_version == 0) бэкап не создаётся; на уже актуальной
+    # (current_version == SCHEMA_VERSION) тоже не создаётся, чтобы не плодить
+    # .bak.*.db при каждом connect()/init_schema().
+    if 0 < current_version < SCHEMA_VERSION:
         from pathlib import Path as _Path
 
         from kb_agent.storage.db import backup_before_migration

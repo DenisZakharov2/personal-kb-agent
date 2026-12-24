@@ -6,7 +6,6 @@ list_sessions, recall_memories, list_memories, forget_memory, cleanup_expired_me
 
 from __future__ import annotations
 
-import re
 import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -14,12 +13,13 @@ from typing import Any
 
 from kb_agent.storage.db import Database
 
-_LIKE_RE = re.compile(r"([%_])")
-
 
 def _escape_like(value: str) -> str:
-    """Экранирует % и _ в LIKE-шаблоне."""
-    return _LIKE_RE.sub(r"\\\1", value)
+    """Экранирует спецсимволы LIKE в порядке: \\ → \\\\, % → \\%, _ → \\_."""
+    value = value.replace("\\", "\\\\")
+    value = value.replace("%", "\\%")
+    value = value.replace("_", "\\_")
+    return value
 
 
 class MemoryRepository:
@@ -91,6 +91,17 @@ class MemoryRepository:
             self.touch_session(session_id)
         return memory_id
 
+    def update_memory_embedding(
+        self, memory_id: str, embedding_blob: bytes
+    ) -> None:
+        """Обновляет embedding_blob существующей записи памяти на месте (без новой строки)."""
+        conn = self.db.connect()
+        conn.execute(
+            "UPDATE agent_memories SET embedding_blob = ? WHERE memory_id = ?",
+            (embedding_blob, memory_id),
+        )
+        conn.commit()
+
     # ------------------------------------------------------------ session
     def touch_session(self, session_id: str) -> None:
         """Создаёт/обновляет метаданные сессии агента."""
@@ -153,6 +164,7 @@ class MemoryRepository:
         min_importance: int = 1,
         namespace: str = "default",
         include_shared: bool = True,
+        agent_id: str | None = None,
     ) -> list[dict[str, Any]]:
         """Возвращает релевантные воспоминания (FTS по content/tags, затем LIKE-fallback).
 

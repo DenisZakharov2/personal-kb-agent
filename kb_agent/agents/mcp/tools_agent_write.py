@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,7 @@ from kb_agent.agents.mcp.registry import ToolTier, register_tool
 from kb_agent.agents.mcp.runtime import _runtime
 from kb_agent.config import AppConfig
 from kb_agent.sources.registry import normalize_source
+from kb_agent.sources.url_fetch import fetch_and_extract_url
 from kb_agent.storage.pending import PendingManager
 from kb_agent.storage.state import StateManager
 from kb_agent.storage.vault import atomic_write_text
@@ -109,8 +111,11 @@ def kb_draft_note_handler(_ctx: Any, args: DraftNoteInput) -> Any:
     if not _is_within_drafts(candidate, vault_dir):
         return _error_result("forbidden", "Путь вне vault/Drafts/")
 
-    # Frontmatter черновика.
+    note_id = f"draft-{candidate.stem}"
+
+    # Frontmatter черновика (с note_id для сквозной идентификации файла и БД).
     frontmatter = {
+        "note_id": note_id,
         "title": args.title,
         "topic": args.topic,
         "tags": args.tags,
@@ -130,9 +135,9 @@ def kb_draft_note_handler(_ctx: Any, args: DraftNoteInput) -> Any:
         logger.exception("Не удалось записать черновик")
         return _error_result("internal_error", f"Ошибка записи черновика: {exc}")
 
-    # Индексируем в БД с topic="Drafts".
+    # Индексируем в БД с topic="Drafts" и валидным content_hash.
     try:
-        note_id = f"draft-{candidate.stem}"
+        content_hash = hashlib.sha256(full_text.encode("utf-8")).hexdigest()
         state.index_note(
             note_id=note_id,
             title=args.title,
@@ -143,7 +148,7 @@ def kb_draft_note_handler(_ctx: Any, args: DraftNoteInput) -> Any:
             external_id=note_id,
             canonical_url=None,
             file_path=str(candidate),
-            content_hash="",
+            content_hash=content_hash,
             is_private=0,
             is_archived=0,
         )
@@ -260,13 +265,8 @@ def kb_ingest_url_handler(_ctx: Any, args: IngestUrlInput) -> Any:
     except UnsafeURLError as exc:
         return _error_result("validation_error", str(exc))
 
-    # Проверка дубликата в processed / raw_queue.
+    # Определяем source_type и нормализуем source_id по URL.
     parsed = __import__("urllib.parse").urlparse(url)
-    external_id = parsed.netloc + parsed.path
-    if state.get_queue_item_by_external("web", external_id) is not None:
-        return _error_result("invalid_argument", f"URL уже в очереди: {url}")
-
-    # Определяем source_type по URL.
     host = (parsed.hostname or "").lower()
     if "youtube" in host or "youtu.be" in host:
         source_type = "youtube"
@@ -280,13 +280,36 @@ def kb_ingest_url_handler(_ctx: Any, args: IngestUrlInput) -> Any:
     except ValueError:
         norm_source_id = source_type
 
+    external_id = parsed.netloc + parsed.path
+    # Проверка дублей по norm_source_id (а не по хардкоду "web"), до скачивания.
+    if state.get_queue_item_by_external(norm_source_id, external_id) is not None:
+        return _error_result("invalid_argument", f"URL уже в очереди: {url}")
+
+    # Полноценное извлечение контента (переиспользует общую helper-функцию из
+    # capture.py, SSRF-защита через safe_fetch_bytes внутри).
+    try:
+        extracted = fetch_and_extract_url(url)
+    except UnsafeURLError as exc:
+        return _error_result("validation_error", str(exc))
+    except RuntimeError as exc:
+        # При ошибке скачивания/извлечения возвращаем ошибку и не создаём
+        # мусорной записи в raw_queue.
+        return _error_result("extraction_error", str(exc))
+
+    title = extracted["title"] or args.topic_hint or url
+    canonical_url = extracted["canonical_url"]
+    raw_text = extracted["raw_text"]
+    raw_hash = extracted["raw_hash"]
+    if not raw_hash:
+        raw_hash = hashlib.sha256((title + raw_text).encode("utf-8")).hexdigest()
+
     queue_id = state.enqueue(
         source_id=norm_source_id,
-        external_id=external_id,
-        canonical_url=url,
-        title=args.topic_hint or url,
-        raw_text="",
-        raw_hash="",
+        external_id=extracted["external_id"],
+        canonical_url=canonical_url,
+        title=title,
+        raw_text=raw_text,
+        raw_hash=raw_hash,
     )
     if queue_id is None:
         return _error_result("invalid_argument", "URL уже существует в очереди (дубликат raw_hash)")
@@ -294,6 +317,8 @@ def kb_ingest_url_handler(_ctx: Any, args: IngestUrlInput) -> Any:
     return _ok_text(
         f"URL поставлен в очередь на индексацию\n"
         f"queue_id: {queue_id}\n"
-        f"источник: {source_type}\n"
-        f"URL: {url}"
+        f"источник: {extracted['source_type']}\n"
+        f"URL: {url}\n"
+        f"raw_text символов: {len(raw_text)}\n"
+        f"raw_hash: {raw_hash[:16]}..."
     )

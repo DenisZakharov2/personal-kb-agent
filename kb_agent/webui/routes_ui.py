@@ -124,9 +124,15 @@ def note_page(request: Request, note_id: str) -> Any:
     # Простой рендер Markdown-заголовков и ссылок: сначала экранируем HTML,
     # затем безопасно заменяем переводы строк и начальный заголовок на теги.
     escaped = html.escape(content)
-    rendered = escaped.replace("\n", "<br>")
-    if rendered.startswith("# "):
-        rendered = "<h2>" + rendered[2:]
+    if escaped.startswith("# "):
+        # Первая строка — заголовок (<h2>, закрытый, без <br> внутри),
+        # остальные строки — тело с <br>.
+        first_line, _, rest = escaped.partition("\n")
+        rendered = "<h2>" + first_line[2:] + "</h2>"
+        if rest:
+            rendered += "\n" + rest.replace("\n", "<br>")
+    else:
+        rendered = escaped.replace("\n", "<br>")
 
     links = note.get("links", [])
     links_html = ""

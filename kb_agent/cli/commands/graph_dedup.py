@@ -31,7 +31,7 @@ def graph_deduplicate_command(
         help="Не применять слияния, только показать что бы было сделано",
     ),
 ) -> None:
-    """Находит и объединяет дубли сущностей граф знаний с отслеживанием уже слитых ID."""
+    """Находит и объединяет дубли сущностей графа знаний с отслеживанием уже слитых ID."""
     config = load_config()
     state = StateManager(config.db_file)
     state.init_db()
@@ -44,7 +44,7 @@ def graph_deduplicate_command(
         auto = result.get("auto_merge", [])
         review = result.get("review", [])
 
-        # Отслеживаем уже слитые ID через карту редиректов merged_into (union-find idée),
+        # Отслеживаем уже слитые ID через карту редиректов merged_into (union-find),
         # чтобы не сливать сущность дважды через цепочку дублей.
         merged_into: dict[str, str] = {}
 

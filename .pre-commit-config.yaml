@@ -26,3 +26,11 @@ repos:
       - id: check-merge-conflict
       - id: debug-statements
       - id: check-added-large-files
+
+  - repo: local
+    hooks:
+      - id: check-text-hygiene
+        name: check_text_hygiene
+        entry: python scripts/check_text_hygiene.py
+        language: system
+        files: \.(md|py|yml|yaml)$

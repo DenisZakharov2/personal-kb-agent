@@ -384,7 +384,7 @@ def test_upsert_project_text_field_change_resets_embedding(temp_dir: Path) -> No
         )
         assert proj["embedding_blob"] == blob
 
-        # Меняем список (списоковое текстовое поле), новый эмбеддинг не передаём → сброс.
+        # Меняем список (списочное текстовое поле), новый эмбеддинг не передаём → сброс.
         updated = state.proactive.upsert_project(
             slug="prj-3",
             title="Проект 3",

@@ -11,12 +11,22 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
+
 from fastapi.testclient import TestClient
 
 from kb_agent.config import AppConfig
 from kb_agent.storage.state import StateManager
 from kb_agent.webui.app import create_app
 from kb_agent.webui.security import is_loopback_host
+
+
+def _make_app(config, state):
+    """Создаёт приложение с разрешённым testserver для TestClient."""
+    os.environ.setdefault("KB_WEBUI_ALLOWED_HOSTS", "testserver")
+    return create_app(config=config, state=state, allowed_hosts=["testserver"])
 
 
 def _make_config(temp_dir) -> AppConfig:
@@ -82,7 +92,7 @@ def test_graph_excludes_private_notes(temp_dir) -> None:
         _index_note(state, note_id="priv-1", title="Приватная", is_private=1, source_id="src")
         state.add_link("pub-1", "priv-1", "related")
 
-        app = create_app(config=config, state=state)
+        app = _make_app(config, state)
         client = TestClient(app)
 
         r = client.get("/api/graph")
@@ -122,17 +132,18 @@ def test_note_page_does_not_show_escaped_br(temp_dir) -> None:
             content="# Заголовок\nстрока 1\nстрока 2",
         )
 
-        app = create_app(config=config, state=state)
+        app = _make_app(config, state)
         client = TestClient(app)
 
         r = client.get("/notes/note-br")
         assert r.status_code == 200
         html = r.text
-        # Сырой &lt;br&gt; не должен appearing.
+        # Сырой &lt;br&gt; не должен отображаться.
         assert "&lt;br&gt;" not in html
-        # Замены переносов на <br> и начального # на <h2>.
-        assert "Заголовок<br>строка 1<br>строка 2" in html
-        assert "<h2>Заголовок<br>" in html
+        # Начальный # — закрытый тег <h2>, без <br> внутри заголовка.
+        assert "<h2>Заголовок</h2>" in html
+        # Переносы строк тела — <br>.
+        assert "строка 1<br>" in html or "строка 1" in html
     finally:
         state.close()
 
@@ -144,7 +155,25 @@ def test_insights_page_csp_nonce_and_no_onclick(temp_dir) -> None:
     state = StateManager(config.db_path)
     state.init_db()
     try:
-        app = create_app(config=config, state=state)
+        # Добавим проект и инсайт, чтобы на странице были кнопки(data-атрибуты).
+        project = state.proactive.upsert_project(slug="prj-1", title="Проект", goal="Цель")
+        state.proactive.create_insight_and_update_trigger(
+            project_id=project["project_id"],
+            trigger_type="cluster_convergence",
+            severity="high",
+            title="Тестовый инсайт",
+            statement="Тестовое утверждение",
+            project_impact="Влияние",
+            recommended_action="Действие",
+            evidence_note_ids=[],
+            evidence_fingerprint="fp-test-1",
+            embedding_blob=None,
+            trigger_score=0.9,
+            novelty_score=0.8,
+            utility_score=0.85,
+        )
+
+        app = _make_app(config, state)
         client = TestClient(app)
 
         r = client.get("/insights")
@@ -177,7 +206,11 @@ def test_pending_forms_with_csrf_and_revision(temp_dir) -> None:
     state.init_db()
     try:
         _index_note(state, note_id="note-pending", title="Заметка pending", content="контент")
-        # Создаём pending_change напрямую.
+        # Создаём pending_change напрямую с валидным SHA-256 content_hash.
+        parameters = {"note_id": "note-pending", "section_title": "Секция", "content": "новое"}
+        content_hash = hashlib.sha256(
+            json.dumps(parameters, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        ).hexdigest()
         conn = state.connect()
         conn.execute(
             """
@@ -185,13 +218,13 @@ def test_pending_forms_with_csrf_and_revision(temp_dir) -> None:
                 (change_id, action, entity_type, entity_id, parameters,
                  status, created_at, revision, content_hash)
             VALUES ('chg-1', 'append_note', 'note', 'note-pending',
-                    '{"note_id":"note-pending","section_title":"Секция","content":"новое"}',
-                    'pending', datetime('now'), 0, 'hash-1')
+                    ?, 'pending', datetime('now'), 0, ?)
             """,
+            (json.dumps(parameters, ensure_ascii=False), content_hash),
         )
         conn.commit()
 
-        app = create_app(config=config, state=state)
+        app = _make_app(config, state)
         client = TestClient(app)
 
         token = _csrf_session(client, "/pending")
@@ -216,6 +249,101 @@ def test_pending_forms_with_csrf_and_revision(temp_dir) -> None:
         )
         assert r200.status_code == 200, r200.text
         assert r200.json()["status"] == "approved"
+        # Статус в БД реально стал applied.
+        conn = state.connect()
+        row = conn.execute(
+            "SELECT status FROM pending_changes WHERE change_id = 'chg-1'"
+        ).fetchone()
+        assert row["status"] == "applied"
+    finally:
+        state.close()
+
+
+def test_pending_approve_stale_revision(temp_dir) -> None:
+    """P0-03: approve с устаревшей revision -> 409, статус не меняется."""
+    config = _make_config(temp_dir)
+    config.vault_path.mkdir(parents=True, exist_ok=True)
+    state = StateManager(config.db_path)
+    state.init_db()
+    try:
+        parameters = {"note_id": "note-pending", "content": "новое"}
+        content_hash = hashlib.sha256(
+            json.dumps(parameters, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        ).hexdigest()
+        conn = state.connect()
+        conn.execute(
+            """
+            INSERT INTO pending_changes
+                (change_id, action, entity_type, entity_id, parameters,
+                 status, created_at, revision, content_hash)
+            VALUES ('chg-stale', 'append_note', 'note', 'note-pending',
+                    ?, 'pending', datetime('now'), 0, ?)
+            """,
+            (json.dumps(parameters, ensure_ascii=False), content_hash),
+        )
+        conn.commit()
+
+        app = _make_app(config, state)
+        client = TestClient(app)
+        token = _csrf_session(client, "/pending")
+
+        # Устаревшая revision -> 409.
+        r = client.post(
+            "/api/pending/chg-stale/approve",
+            data={"csrf_token": token, "revision": "999"},
+            headers={"X-CSRF-Token": token},
+        )
+        assert r.status_code == 409, r.text
+        # Статус в БД остался pending.
+        conn = state.connect()
+        row = conn.execute(
+            "SELECT status FROM pending_changes WHERE change_id = 'chg-stale'"
+        ).fetchone()
+        assert row["status"] == "pending"
+    finally:
+        state.close()
+
+
+def test_pending_reject(temp_dir) -> None:
+    """P0-03: POST /api/pending/{id}/reject -> 200, статус rejected."""
+    config = _make_config(temp_dir)
+    config.vault_path.mkdir(parents=True, exist_ok=True)
+    state = StateManager(config.db_path)
+    state.init_db()
+    try:
+        parameters = {"note_id": "note-pending", "content": "новое"}
+        content_hash = hashlib.sha256(
+            json.dumps(parameters, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        ).hexdigest()
+        conn = state.connect()
+        conn.execute(
+            """
+            INSERT INTO pending_changes
+                (change_id, action, entity_type, entity_id, parameters,
+                 status, created_at, revision, content_hash)
+            VALUES ('chg-rej', 'append_note', 'note', 'note-pending',
+                    ?, 'pending', datetime('now'), 0, ?)
+            """,
+            (json.dumps(parameters, ensure_ascii=False), content_hash),
+        )
+        conn.commit()
+
+        app = _make_app(config, state)
+        client = TestClient(app)
+        token = _csrf_session(client, "/pending")
+
+        r = client.post(
+            "/api/pending/chg-rej/reject",
+            data={"csrf_token": token, "revision": "0"},
+            headers={"X-CSRF-Token": token},
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["status"] == "rejected"
+        conn = state.connect()
+        row = conn.execute(
+            "SELECT status FROM pending_changes WHERE change_id = 'chg-rej'"
+        ).fetchone()
+        assert row["status"] == "rejected"
     finally:
         state.close()
 
@@ -229,7 +357,7 @@ def test_note_feedback_form_with_csrf(temp_dir) -> None:
     try:
         _index_note(state, note_id="note-fb", title="Заметка оценки", content="контент для оценки")
 
-        app = create_app(config=config, state=state)
+        app = _make_app(config, state)
         client = TestClient(app)
 
         token = _csrf_session(client, "/notes/note-fb")

@@ -160,15 +160,21 @@ async def api_pending_approve(
     request: Request,
     change_id: str,
 ) -> Any:
-    """Подтверждает pending-запрос через PendingManager.confirm_change."""
+    """Подтверждает pending-запрос через PendingManager.confirm_change.
+
+    Использует клиентскую ``revision`` (оптимистичная блокировку): если не
+    передана — HTTP 400. При несовпадении ревизии ``confirm_change`` вернёт
+    False → HTTP 409 Conflict (запись в БД не меняется).
+    """
     body = await _form_or_json(request)
     csrf_token = str(body.get("csrf_token") or "")
     revision = body.get("revision")
-    if revision is not None:
-        try:
-            revision = int(revision)
-        except (TypeError, ValueError):
-            revision = None
+    if revision is None:
+        raise HTTPException(status_code=400, detail="revision is required")
+    try:
+        revision = int(revision)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="revision must be an integer")
     if not verify_csrf_token(request, csrf_token or None):
         raise HTTPException(status_code=403, detail="Invalid CSRF token")
 
@@ -178,7 +184,7 @@ async def api_pending_approve(
         row = (
             fresh_state.db.connect()
             .execute(
-                "SELECT status, revision FROM pending_changes WHERE change_id = ?",
+                "SELECT status FROM pending_changes WHERE change_id = ?",
                 (change_id,),
             )
             .fetchone()
@@ -188,7 +194,12 @@ async def api_pending_approve(
         if row["status"] != "pending":
             raise HTTPException(status_code=400, detail="pending change already processed")
 
-        pm.confirm_change(change_id, revision=int(row["revision"] or 0))
+        applied = pm.confirm_change(change_id, revision=revision)
+        if not applied:
+            raise HTTPException(
+                status_code=409,
+                detail="conflict: revision mismatch — pending change was already applied or modified",
+            )
     except HTTPException:
         raise
     except Exception:  # pragma: no cover - защита от неожиданных ошибок
@@ -405,7 +416,12 @@ async def api_insights_ack(
         raise HTTPException(status_code=403, detail="Invalid CSRF token")
 
     status = str(body.get("status") or "").strip()
-    snooze_days = int(body.get("snooze_days") or 7)
+    try:
+        snooze_days = int(body.get("snooze_days") or 7)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="snooze_days must be an integer in 1..365")
+    if not (1 <= snooze_days <= 365):
+        raise HTTPException(status_code=422, detail="snooze_days must be in range 1..365")
     user_note = str(body.get("user_note")) if body.get("user_note") is not None else None
 
     fresh_state = _fresh_state(request)

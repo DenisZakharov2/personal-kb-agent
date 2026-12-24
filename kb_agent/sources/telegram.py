@@ -100,18 +100,18 @@ def _fetch_via_telethon_sync(channel: str, limit: int) -> list[dict] | None:
         logger.warning("Telethon не установлен (extra telegram) — fallback недоступен")
         return None
 
-    async def _run() -> list[dict]:
+    async def _run() -> list[dict] | None:
         session_name = os.environ.get("KB_TELEGRAM_SESSION", "kb_agent_telegram")
         client = TelegramClient(session_name, int(api_id), api_hash)
-        await client.connect()
-        if not await client.is_user_authorized():
-            logger.warning(
-                "Telethon сессия %s не авторизована — установите KB_TELEGRAM_SESSION "
-                "или пройдите интерактивную авторизацию отдельно.",
-                session_name,
-            )
-            return []
         try:
+            await client.connect()
+            if not await client.is_user_authorized():
+                logger.warning(
+                    "Telethon сессия %s не авторизована — установите KB_TELEGRAM_SESSION "
+                    "или пройдите интерактивную авторизацию отдельно.",
+                    session_name,
+                )
+                return None
             entity = await client.get_entity(channel)
             posts: list[dict] = []
             async for message in client.iter_messages(entity, limit=limit if limit > 0 else None):

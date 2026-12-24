@@ -37,6 +37,7 @@ SERVICE_DIRS = {
     "__pycache__",
     "Digests",
     "Graph",
+    "MOC",
 }
 # Служебные файлы и суффиксы, исключаемые из списка заметок.
 SERVICE_FILES = {"Каталог.md", "Дайджест.md", "MOC.md"}

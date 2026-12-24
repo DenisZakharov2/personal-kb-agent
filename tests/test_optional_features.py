@@ -292,7 +292,9 @@ class TestWebUiMetricsLogger:
 
         from kb_agent.webui.app import create_app
 
-        client = TestClient(create_app(config=config, state=state))
+        client = TestClient(
+            create_app(config=config, state=state, allowed_hosts=["testserver"])
+        )
         health = client.get("/api/health")
         assert health.status_code == 200
         assert health.json()["notes_total"] >= 1

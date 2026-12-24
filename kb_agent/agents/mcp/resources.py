@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -156,8 +157,15 @@ async def list_resource_templates() -> list[ResourceTemplate]:
 
 
 async def read_resource(uri: Any) -> str:
-    """Читает ресурс по URI."""
+    """Читает ресурс по URI (без блокировки asyncio event loop)."""
     uri_str = str(uri)
+    return await asyncio.get_running_loop().run_in_executor(
+        None, _read_resource_sync, uri_str
+    )
+
+
+def _read_resource_sync(uri_str: str) -> str:
+    """Синхронная часть чтения ресурса (выполняется в executor-потоке)."""
     parsed = urlparse(uri_str)
     if parsed.scheme != "kb":
         raise ValueError(f"Неподдерживаемая схема URI: {uri_str}")
@@ -170,12 +178,9 @@ async def read_resource(uri: Any) -> str:
         return json.dumps(data, ensure_ascii=False, indent=2)
 
     if path == "/moc":
-        # Читаем существующий vault/MOC.md или формируем Markdown в памяти
-        # с include_private=False — без записи на диск и без LLM-вызова.
-        vault_path = Path(config.vault_dir) if config.vault_dir else Path(config.data_dir) / "vault"
-        moc_file = vault_path / "MOC.md"
-        if moc_file.exists():
-            return moc_file.read_text(encoding="utf-8")
+        # Всегда формируем Markdown в памяти с include_private=False — без
+        # чтения непроверенного vault/MOC.md с диска, без записи на диск и
+        # без LLM-вызова.
         notes = state.list_notes_by_period(
             include_archived=False, include_private=False, limit=1000
         )

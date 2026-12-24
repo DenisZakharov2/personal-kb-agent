@@ -322,7 +322,11 @@ class TestLocalOllamaFallback:
     def test_switches_to_local_ollama_without_key(self, config, monkeypatch):
         import kb_agent.processing.llm_client as llm_mod
 
-        monkeypatch.setattr(llm_mod, "_probe_local_ollama_model", lambda: "llama3.1:test")
+        monkeypatch.setattr(
+            llm_mod,
+            "_probe_local_ollama_model",
+            lambda: ("llama3.1:test", "http://localhost:11434"),
+        )
         no_key = config.model_copy(update={"llm_provider": "openai", "openai_api_key": None})
         client = LLMClient(no_key)
         assert client.provider == "ollama"
@@ -333,7 +337,7 @@ class TestLocalOllamaFallback:
     def test_keeps_provider_when_ollama_unavailable(self, config, monkeypatch):
         import kb_agent.processing.llm_client as llm_mod
 
-        monkeypatch.setattr(llm_mod, "_probe_local_ollama_model", lambda: None)
+        monkeypatch.setattr(llm_mod, "_probe_local_ollama_model", lambda: (None, None))
         no_key = config.model_copy(update={"llm_provider": "openai", "openai_api_key": None})
         client = LLMClient(no_key)
         assert client.provider == "openai"

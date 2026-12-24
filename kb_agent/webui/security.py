@@ -35,10 +35,10 @@ def is_loopback_host(host: str) -> bool:
 def _default_allowed_hosts() -> list[str]:
     """Динамические разрешённые хосты: loopback плюс KB_WEBUI_ALLOWED_HOSTS из окружения.
 
-    ``testserver`` входит в дефолт, потому что FastAPI TestClient использует его
-    как хост по умолчанию.
+    ``testserver`` НЕ входит в дефолт продового запуска; он разрешается только
+    через явную переменную окружения / параметр create_app для тестов.
     """
-    hosts = ["127.0.0.1", "localhost", "::1", "[::1]", "testserver"]
+    hosts = ["127.0.0.1", "localhost", "::1", "[::1]"]
     extra = os.environ.get("KB_WEBUI_ALLOWED_HOSTS", "").strip()
     if extra:
         for h in extra.split(","):
@@ -101,11 +101,27 @@ def security_headers(request: Request, response: Any) -> Any:
     return response
 
 
-def add_trusted_host_middleware(app: Any) -> None:
-    """Добавляет TrustedHostMiddleware для защиты от DNS Rebinding."""
+def add_trusted_host_middleware(
+    app: Any, host: str | None = None, allowed_hosts: list[str] | None = None
+) -> None:
+    """Добавляет TrustedHostMiddleware для защиты от DNS Rebinding.
+
+    ``host`` (из ``run_webui(host=...)``) добавляется в список разрешённых,
+    чтобы внешний запуск с ``KB_WEBUI_TOKEN`` принимал запросы на этот хост
+    без ручного дублирования в ``KB_WEBUI_ALLOWED_HOSTS``.
+    ``allowed_hosts`` — дополнительные хосты (например, ``testserver`` для
+    фикстур TestClient в тестах).
+    """
+    allowed = list(_default_allowed_hosts())
+    if host and host not in allowed:
+        allowed.append(host)
+    if allowed_hosts:
+        for h in allowed_hosts:
+            if h and h not in allowed:
+                allowed.append(h)
     app.add_middleware(
         TrustedHostMiddleware,
-        allowed_hosts=_default_allowed_hosts(),
+        allowed_hosts=allowed,
     )
 
 
