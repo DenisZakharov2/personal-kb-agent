@@ -198,10 +198,18 @@ class QueueRepository:
                 SELECT * FROM raw_queue
                 WHERE (
                     state = 'new'
-                    OR (state = 'processing' AND lease_expires_at IS NOT NULL AND lease_expires_at < ?)
-                    OR (state = 'failed' AND next_retry_at IS NOT NULL AND next_retry_at <= ?)
+                    OR (
+                        state = 'processing'
+                        AND lease_expires_at IS NOT NULL
+                        AND datetime(lease_expires_at) < datetime(?)
+                    )
+                    OR (
+                        state = 'failed'
+                        AND next_retry_at IS NOT NULL
+                        AND datetime(next_retry_at) <= datetime(?)
+                    )
                 )
-                ORDER BY received_at ASC
+                ORDER BY datetime(received_at) ASC
                 LIMIT 1
                 """,
                 (now, now),
