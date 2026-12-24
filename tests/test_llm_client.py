@@ -41,8 +41,7 @@ class TestLLMClientNoKey:
             "usage": {"prompt_tokens": 1, "completion_tokens": 2},
         }
         mock_client = MagicMock()
-        mock_client.__enter__.return_value.post.return_value = mock_resp
-        mock_client.__exit__.return_value = False
+        mock_client.post.return_value = mock_resp
 
         with patch("kb_agent.processing.llm_client.httpx.Client", return_value=mock_client):
             result = client.complete(
@@ -81,8 +80,7 @@ class TestLLMStructured:
             "usage": {"prompt_tokens": 1, "completion_tokens": 2},
         }
         mock_client = MagicMock()
-        mock_client.__enter__.return_value.post.return_value = mock_resp
-        mock_client.__exit__.return_value = False
+        mock_client.post.return_value = mock_resp
         client_mock.return_value = mock_client
 
     def test_summarize_structured_valid_json(self):
@@ -135,8 +133,7 @@ class TestSummaryDataNewFields:
             "usage": {"prompt_tokens": 1, "completion_tokens": 2},
         }
         mock_client = MagicMock()
-        mock_client.__enter__.return_value.post.return_value = mock_resp
-        mock_client.__exit__.return_value = False
+        mock_client.post.return_value = mock_resp
         client_mock.return_value = mock_client
 
     def test_summary_data_has_new_fields_defaults(self):
@@ -260,8 +257,7 @@ class TestSummaryDataNewFields:
                 }
 
         mock_client = MagicMock()
-        mock_client.__enter__.return_value.post.return_value = _Resp()
-        mock_client.__exit__.return_value = False
+        mock_client.post.return_value = _Resp()
         return mock_client
 
     def test_summarize_structured_all_invalid_fallback(self):
@@ -274,10 +270,9 @@ class TestSummaryDataNewFields:
                 "choices": [{"message": {"content": "не json"}}],
                 "usage": {},
             }
-            mock_client = MagicMock()
-            mock_client.__enter__.return_value.post.return_value = mock_resp
-            mock_client.__exit__.return_value = False
-            mock_client.return_value = mock_client
+            inner_client = MagicMock()
+            inner_client.post.return_value = mock_resp
+            mock_client.return_value = inner_client
 
             result = client.summarize_structured(
                 raw_text="текст", source_type="tg", source_name="tg_test", topics=[]

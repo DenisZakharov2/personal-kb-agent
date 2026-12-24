@@ -188,3 +188,126 @@ class TestP2MigrationSafety:
         }
         assert "atomic_probe" not in tables
         conn.close()
+
+
+class TestP2EmbeddingsNPlusOneAndHttpReuse:
+    """P2-3: один SQL-запрос для notes и переиспользование httpx.Client."""
+
+    def test_semantic_search_chunks_uses_single_notes_query(self, state, config) -> None:
+        import struct
+        from unittest.mock import MagicMock
+
+        from kb_agent.core.embeddings import EmbeddingEngine, EmbeddingResult
+
+        conn = state.connect()
+        for i in range(3):
+            nid = f"n{i}"
+            conn.execute(
+                """
+                INSERT INTO notes (note_id, title, topic, tags, is_private, created_at, updated_at)
+                VALUES (?, ?, ?, ?, 0, datetime('now'), datetime('now'))
+                """,
+                (nid, f"Title {i}", "Общее", ""),
+            )
+            blob = struct.pack("2f", 1.0, 0.0)
+            conn.execute(
+                """
+                INSERT INTO note_chunks
+                    (chunk_id, note_id, chunk_index, text, embedding_blob, model, dimension)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (f"c{i}", nid, 0, f"text {i}", blob, "m", 2),
+            )
+        conn.commit()
+
+        captured: list[str] = []
+        conn.set_trace_callback(captured.append)
+        try:
+            engine = EmbeddingEngine(config=config)
+            engine.embed = MagicMock(  # type: ignore[method-assign]
+                return_value=EmbeddingResult(text="q", embedding=[1.0, 0.0], model="m", dimension=2)
+            )
+            results = engine.semantic_search_chunks(state, "q", limit=2, min_similarity=0.0)
+        finally:
+            conn.set_trace_callback(None)
+
+        assert results
+        note_selects = [sql for sql in captured if "FROM notes" in sql and "note_id IN" in sql]
+        assert len(note_selects) == 1
+        assert not any("FROM notes WHERE note_id = ?" in sql for sql in captured)
+
+    def test_llm_client_reuses_http_client(self, config, monkeypatch) -> None:
+        from unittest.mock import MagicMock
+
+        import kb_agent.processing.llm_client as llm_mod
+        from kb_agent.processing.llm_client import LLMClient
+
+        created: list[object] = []
+
+        class FakeClient:
+            def __init__(self, *args: object, **kwargs: object) -> None:
+                self.calls = 0
+                created.append(self)
+
+            def post(self, *args: object, **kwargs: object) -> MagicMock:
+                self.calls += 1
+                resp = MagicMock()
+                resp.status_code = 200
+                resp.json.return_value = {
+                    "choices": [{"message": {"content": "ok"}}],
+                    "usage": {},
+                }
+                return resp
+
+            def close(self) -> None:
+                pass
+
+        monkeypatch.setattr(llm_mod.httpx, "Client", FakeClient)
+        client = LLMClient(config)
+        r1 = client.complete([{"role": "user", "content": "one"}])
+        r2 = client.complete([{"role": "user", "content": "two"}])
+
+        assert r1.text == "ok" and r2.text == "ok"
+        assert len(created) == 1
+        assert created[0].calls == 2  # type: ignore[attr-defined]
+        client.close()
+
+    def test_embedding_engine_reuses_http_client(self, config, monkeypatch) -> None:
+        import kb_agent.core.embeddings as emb_mod
+        from kb_agent.core.embeddings import EmbeddingEngine
+
+        created: list[object] = []
+
+        class FakeResponse:
+            def raise_for_status(self) -> None:
+                pass
+
+            def json(self) -> dict:
+                return {"data": [{"embedding": [0.1, 0.2]}]}
+
+        class FakeClient:
+            def __init__(self, *args: object, **kwargs: object) -> None:
+                self.calls = 0
+                created.append(self)
+
+            def post(self, *args: object, **kwargs: object) -> FakeResponse:
+                self.calls += 1
+                return FakeResponse()
+
+            def close(self) -> None:
+                pass
+
+        monkeypatch.setattr(emb_mod.httpx, "Client", FakeClient)
+        cfg = config.model_copy(
+            update={
+                "embedding_provider": "openai",
+                "embedding_base_url": "https://embeddings.example/v1",
+                "embedding_api_key": "k",
+            }
+        )
+        engine = EmbeddingEngine(config=cfg)
+        assert engine.embed("one") is not None
+        assert engine.embed("two") is not None
+        assert len(created) == 1
+        assert created[0].calls == 2  # type: ignore[attr-defined]
+        engine.close()

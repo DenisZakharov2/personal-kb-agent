@@ -8,6 +8,7 @@ OpenAI-совместимые endpoint /embeddings (ollama/openai/custom).
 
 from __future__ import annotations
 
+import importlib
 import math
 import re
 from dataclasses import dataclass
@@ -100,6 +101,7 @@ class EmbeddingEngine:
             self.model_name = configured_model or DEFAULT_EMBEDDING_MODEL
         self.device = device
         self._model: Any = None
+        self._http_client: httpx.Client | None = None
         self._available = self._check_available()
 
     def _base_url(self) -> str:
@@ -134,7 +136,7 @@ class EmbeddingEngine:
                 return False
             return True
         try:
-            self._model_class = __import__("sentence_transformers").SentenceTransformer
+            self._model_class = importlib.import_module("sentence_transformers").SentenceTransformer
             return True
         except ImportError:
             logger.warning(
@@ -164,6 +166,18 @@ class EmbeddingEngine:
             self._available = False
             return False
 
+    def _get_http_client(self) -> httpx.Client:
+        if self._http_client is None:
+            self._http_client = httpx.Client(timeout=60.0, trust_env=False)
+        return self._http_client
+
+    def close(self) -> None:
+        """Закрывает постоянный HTTP-клиент (keep-alive пул)."""
+        client = self._http_client
+        if client is not None:
+            self._http_client = None
+            client.close()
+
     def _embed_remote(self, text: str) -> EmbeddingResult | None:
         url = f"{self._base_url()}/embeddings"
         headers = {"Content-Type": "application/json"}
@@ -171,12 +185,12 @@ class EmbeddingEngine:
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
         try:
-            with httpx.Client(timeout=60.0, trust_env=False) as client:
-                response = client.post(
-                    url, json={"input": [text], "model": self.model_name}, headers=headers
-                )
-                response.raise_for_status()
-                data = response.json()
+            client = self._get_http_client()
+            response = client.post(
+                url, json={"input": [text], "model": self.model_name}, headers=headers
+            )
+            response.raise_for_status()
+            data = response.json()
             vector = [float(v) for v in data["data"][0]["embedding"]]
         except Exception as exc:  # noqa: BLE001
             logger.error("Ошибка embeddings endpoint %s: %s", url, exc)
@@ -635,16 +649,23 @@ class EmbeddingEngine:
         note_scores.sort(key=lambda x: x[0], reverse=True)
         top_notes = note_scores[:limit]
 
-        top: list[dict] = []
-        for sim, nid, best_chunk in top_notes:
-            note_row = conn.execute(
-                """
+        note_ids = [nid for _sim, nid, _chunk in top_notes]
+        notes_by_id: dict[str, Any] = {}
+        if note_ids:
+            placeholders = ",".join("?" for _ in note_ids)
+            note_rows = conn.execute(
+                f"""
                 SELECT note_id, title, tags, topic, source_id,
                        canonical_url, file_path, content, key_claims, confidence
-                FROM notes WHERE note_id = ?
+                FROM notes WHERE note_id IN ({placeholders})
                 """,
-                (nid,),
-            ).fetchone()
+                tuple(note_ids),
+            ).fetchall()
+            notes_by_id = {row["note_id"]: row for row in note_rows}
+
+        top: list[dict] = []
+        for sim, nid, best_chunk in top_notes:
+            note_row = notes_by_id.get(nid)
             if note_row is None:
                 continue
             top.append(
