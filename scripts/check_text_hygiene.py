@@ -44,8 +44,11 @@ FOREIGN_SCRIPT_RE = re.compile(
     r"[\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F\uA960-\uA97F\uD7B0-\uD7FF"  # хангыль
     r"\u4E00-\u9FFF\u3400-\u4DBF\u3040-\u309F\u30A0-\u30FF"  # CJK
     r"\u0600-\u06FF\u0750-\u077F"  # арабский
+    r"\u0900-\u097F"  # деванагари
     r"\u0370-\u03FF]"  # греческий
 )
+
+INLINE_CODE_RE = re.compile(r"`[^`]*`")
 
 # Смешение латиницы и кириллицы внутри одного слова (без идентификаторов с _ / -).
 MIXED_SCRIPT_WORD_RE = re.compile(
@@ -103,6 +106,11 @@ def check_foreign_script(text: str, path: Path, line_no: int) -> list[str]:
     ]
 
 
+def strip_inline_code(text: str) -> str:
+    """Убирает inline-код в обратных кавычках, оставляя обычный текст строки."""
+    return INLINE_CODE_RE.sub(" ", text)
+
+
 def check_mixed_script(text: str, path: Path, line_no: int) -> list[str]:
     # Экранированные переносы строк (\n, \t, \r, \\) в исходном коде — не дефект.
     cleaned = text.replace("\\n", " ").replace("\\t", " ").replace("\\r", " ").replace("\\\\", " ")
@@ -137,10 +145,9 @@ def main() -> int:
         for line_no, line in enumerate(lines, 1):
             issues.extend(check_mojibake(line, path, line_no))
             issues.extend(check_foreign_script(line, path, line_no))
-            # Строки с обратными кавычками — код/описания исправлений, пропускаем
-            # проверку смешанных слов (иначе легальные описания опечаток флажатся).
-            if "`" not in line:
-                issues.extend(check_mixed_script(line, path, line_no))
+            # Вырезаем только inline-код (`...`), а не всю строку: смешанные
+            # слова в обычном тексте строки должны находиться всегда.
+            issues.extend(check_mixed_script(strip_inline_code(line), path, line_no))
         issues.extend(check_unclosed_links(text, path))
 
     if issues:
