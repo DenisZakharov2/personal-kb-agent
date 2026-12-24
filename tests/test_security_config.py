@@ -57,36 +57,30 @@ class TestApplyConfigProposalAllowlist:
         ok = engine.apply_config_proposal(proposal, "malicious", confirmed_by="attacker")
         assert ok is False
 
-    def test_apply_config_accepts_allowed_path(self, state, config):
+    def test_apply_config_accepts_allowed_path(self, state, config, tmp_path, monkeypatch):
         """Путь из allowlist принимается (проверка allowlist проходит)."""
-        from kb_agent.config import PROJECT_ROOT
+        target = tmp_path / "config" / "sources.example.yaml"
+        target.parent.mkdir(parents=True)
+        target.write_text("version: 1\nsources: []\n", encoding="utf-8")
+        monkeypatch.setattr("kb_agent.config.PROJECT_ROOT", tmp_path)
 
-        target = PROJECT_ROOT / "config" / "sources.example.yaml"
-        original_content = target.read_text(encoding="utf-8") if target.exists() else None
+        engine = SelfImprovementEngine(state)
+        proposal = engine.propose_config_change(
+            config_key="config/sources.example.yaml",
+            old_value="",
+            new_value="version: 1\nsources: []\n",
+            reason="тест allowlist",
+        )
+        # target_name в предложении — это config_key
+        assert proposal.target_name == "config/sources.example.yaml"
 
-        try:
-            engine = SelfImprovementEngine(state)
-            proposal = engine.propose_config_change(
-                config_key="config/sources.example.yaml",
-                old_value="",
-                new_value="version: 1\nsources: []\n",
-                reason="тест allowlist",
-            )
-            # target_name в предложении — это config_key
-            assert proposal.target_name == "config/sources.example.yaml"
-
-            ok = engine.apply_config_proposal(
-                proposal, "version: 1\nsources: []\n", confirmed_by="tester"
-            )
-            assert ok is True
-            stored = engine.get_proposal(proposal.proposal_id)
-            assert stored is not None
-            assert stored["status"] == "applied"
-        finally:
-            if original_content is not None:
-                target.write_text(original_content, encoding="utf-8")
-            elif target.exists():
-                target.unlink()
+        ok = engine.apply_config_proposal(
+            proposal, "version: 1\nsources: []\n", confirmed_by="tester"
+        )
+        assert ok is True
+        stored = engine.get_proposal(proposal.proposal_id)
+        assert stored is not None
+        assert stored["status"] == "applied"
 
     def test_apply_config_rejects_empty_diff(self, state, config):
         """Пустой diff — применение отменяется, предложение сохраняется как failed."""
@@ -127,58 +121,44 @@ class TestApplyConfigProposalAllowlist:
 class TestAtomicWrite:
     """6.3: атомарная запись конфигурации."""
 
-    def test_atomic_write_no_temp_file_left(self, state, config):
+    def test_atomic_write_no_temp_file_left(self, state, config, tmp_path, monkeypatch):
         """После записи конфига временный .tmp файл не остаётся."""
-        from kb_agent.config import PROJECT_ROOT
+        target = tmp_path / "config" / "sources.example.yaml"
+        target.parent.mkdir(parents=True)
+        target.write_text("version: 1\nsources: []\n", encoding="utf-8")
+        monkeypatch.setattr("kb_agent.config.PROJECT_ROOT", tmp_path)
 
-        target = PROJECT_ROOT / "config" / "sources.example.yaml"
-        original = target.read_text(encoding="utf-8") if target.exists() else None
+        engine = SelfImprovementEngine(state)
+        proposal = engine.propose_config_change(
+            config_key="config/sources.example.yaml",
+            old_value="",
+            new_value="version: 1\nsources: []\n",
+            reason="проверка отсутствия .tmp",
+        )
+        engine.apply_config_proposal(proposal, "version: 1\nsources: []\n", confirmed_by="tester")
 
-        try:
-            engine = SelfImprovementEngine(state)
-            proposal = engine.propose_config_change(
-                config_key="config/sources.example.yaml",
-                old_value="",
-                new_value="version: 1\nsources: []\n",
-                reason="проверка отсутствия .tmp",
-            )
-            engine.apply_config_proposal(
-                proposal, "version: 1\nsources: []\n", confirmed_by="tester"
-            )
+        # Проверяем, что нет .tmp файлов рядом с целевым
+        tmp_file = Path(str(target) + ".tmp")
+        assert not tmp_file.exists(), f"Временный файл остался: {tmp_file}"
 
-            # Проверяем, что нет .tmp файлов рядом с целевым
-            tmp_file = Path(str(target) + ".tmp")
-            assert not tmp_file.exists(), f"Временный файл остался: {tmp_file}"
-        finally:
-            if original is not None:
-                target.write_text(original, encoding="utf-8")
-            elif target.exists():
-                target.unlink()
-
-    def test_atomic_write_writes_content(self, state, config):
+    def test_atomic_write_writes_content(self, state, config, tmp_path, monkeypatch):
         """Атомарная запись действительно пишет содержимое в файл."""
-        from kb_agent.config import PROJECT_ROOT
+        target = tmp_path / "config" / "sources.example.yaml"
+        target.parent.mkdir(parents=True)
+        target.write_text("version: 1\nsources: []\n", encoding="utf-8")
+        monkeypatch.setattr("kb_agent.config.PROJECT_ROOT", tmp_path)
 
-        target = PROJECT_ROOT / "config" / "sources.example.yaml"
-        original = target.read_text(encoding="utf-8") if target.exists() else None
-
-        try:
-            engine = SelfImprovementEngine(state)
-            proposal = engine.propose_config_change(
-                config_key="config/sources.example.yaml",
-                old_value="",
-                new_value="version: 2\nsources:\n  - id: test\n",
-                reason="проверка записи",
-            )
-            ok = engine.apply_config_proposal(
-                proposal, "version: 2\nsources:\n  - id: test\n", confirmed_by="tester"
-            )
-            assert ok is True
-            written = target.read_text(encoding="utf-8")
-            assert "version: 2" in written
-            assert "id: test" in written
-        finally:
-            if original is not None:
-                target.write_text(original, encoding="utf-8")
-            elif target.exists():
-                target.unlink()
+        engine = SelfImprovementEngine(state)
+        proposal = engine.propose_config_change(
+            config_key="config/sources.example.yaml",
+            old_value="",
+            new_value="version: 2\nsources:\n  - id: test\n",
+            reason="проверка записи",
+        )
+        ok = engine.apply_config_proposal(
+            proposal, "version: 2\nsources:\n  - id: test\n", confirmed_by="tester"
+        )
+        assert ok is True
+        written = target.read_text(encoding="utf-8")
+        assert "version: 2" in written
+        assert "id: test" in written

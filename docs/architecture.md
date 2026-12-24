@@ -114,4 +114,4 @@ flowchart TD
 - **check_versions_sync.py** — синхронность версий pyproject ↔ SKILL.md ↔ CHANGELOG.md.
 - **check_text_hygiene.py** — модзибак, инородные скрипты, смешанные слова, незакрытые ссылки.
 - **pip-audit** — аудит зависимостей.
-- **GitHub Actions CI** — `ci.yml` (канонический набор проверок) и `quality.yml` (text hygiene + build wheel).
+- **GitHub Actions CI** — `ci.yml` (единый набор проверок: lint, mypy, синхронизация промптов/MCP-доков/версий, text hygiene, тесты, сборка и установка wheel).

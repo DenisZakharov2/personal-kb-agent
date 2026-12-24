@@ -108,17 +108,30 @@ class TestUrlAllowlist:
 class TestYtDlpProtocolCoverage:
     """6.1: yt-dlp ограничен известными доменами, не все протоколы."""
 
-    def test_yt_dlp_only_http_https(self):
-        """yt-dlp может поддерживать многие протоколы, но мы разрешаем только http/https."""
-        from urllib.parse import urlparse
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://youtube.com/@example",
+            "https://www.youtube.com/watch?v=abc123",
+            "https://youtu.be/abc123",
+        ],
+    )
+    def test_validate_youtube_url_accepts_http_https_youtube(self, url: str) -> None:
+        from kb_agent.sources.youtube import _validate_youtube_url
 
-        for url in [
-            "https://youtube.com/@amorev",
-            "https://t.me/s/chan",
-        ]:
-            parsed = urlparse(url)
-            assert parsed.scheme in ("http", "https")
+        assert _validate_youtube_url(url) == url
 
-        for bad in ["ftp://youtube.com/@x", "file:///etc/passwd"]:
-            parsed = urlparse(bad)
-            assert parsed.scheme not in ("http", "https")
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            "ftp://youtube.com/@x",
+            "file:///etc/passwd",
+            "https://evil.example.com/watch?v=1",
+            "https://notyoutube.com/@x",
+        ],
+    )
+    def test_validate_youtube_url_rejects_bad_scheme_or_host(self, bad: str) -> None:
+        from kb_agent.sources.youtube import _validate_youtube_url
+
+        with pytest.raises(ValueError):
+            _validate_youtube_url(bad)

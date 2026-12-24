@@ -199,7 +199,7 @@ personal-kb-agent/
 │   ├── youtube-transcripts.md
 │   ├── audits/            # Отчёты аудитов и планы исправлений
 │   └── history/           # Исторические документы проекта
-├── .github/workflows/     # GitHub Actions (ci.yml, quality.yml)
+├── .github/workflows/     # GitHub Actions (ci.yml, collect.yml, publish.yml)
 ├── .pre-commit-config.yaml
 └── SKILL.md               # MCP skill для ИИ-агентов
 ```
