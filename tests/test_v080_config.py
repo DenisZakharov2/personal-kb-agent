@@ -159,3 +159,29 @@ class TestAppConfigSubconfigs:
         assert loaded.privacy.local_processing_mode is True
         assert loaded.privacy.redact_fields == "email"
         assert loaded.privacy.llm_judge_enabled is True
+
+
+class TestProactiveInsightsPackage:
+    """Декомпозиция core/proactive_insights.py на пакет (v0.8.0)."""
+
+    def test_package_layout_and_facade_exports(self) -> None:
+        from kb_agent.core import proactive_insights
+        from kb_agent.core.proactive_insights import (
+            ProactiveInsightDraft,
+            ProactiveInsightEngine,
+            ScanReport,
+            TriggerCandidate,
+            budget,
+            synthesizer,
+            triggers,
+            types,
+        )
+
+        assert proactive_insights.ProactiveInsightEngine is ProactiveInsightEngine
+        assert types.ProactiveInsightDraft is ProactiveInsightDraft
+        assert types.ScanReport is ScanReport
+        assert types.TriggerCandidate is TriggerCandidate
+        assert callable(triggers.TriggerContext.evaluate_project)
+        assert callable(budget.passes_prefilter)
+        assert callable(synthesizer.synthesize)
+        assert callable(synthesizer.novelty_check)
