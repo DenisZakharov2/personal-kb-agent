@@ -1,7 +1,7 @@
 ---
 name: kb-agent
 description: "Локальный ИИ-агент для базы знаний в Obsidian. Собирает материалы из Telegram, YouTube, RSS, веб-страниц, email, X (Twitter) и локальных папок (плюс импорт из Pocket/Obsidian/Notion), суммаризирует через LLM, предоставляет поиск (FTS5/semantic/hybrid), граф знаний, долговременную память и MCP-доступ."
-version: "0.7.3"
+version: "0.7.4"
 ---
 
 # Навык kb-agent для внешних ИИ-агентов

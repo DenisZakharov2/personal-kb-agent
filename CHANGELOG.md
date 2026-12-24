@@ -5,6 +5,22 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект следует [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.7.4] - 2026-12-24
+
+### Исправления P0/P1 из независимого аудита v0.7.3
+- **P0-1:** `validate_public_url` — проверка литеральных приватных/loopback IP вынесена из `except ValueError`; `UnsafeURLError` больше не проглатывается при `resolve_dns=False`.
+- **P0-2:** `safe_fetch_bytes` — `httpx.Client(trust_env=False)` и IP-pinning проверенного адреса с сохранением `Host`/TLS SNI против DNS rebinding.
+- **P1-1:** Auto-Ollama — убран принудительный `model=config.openai_model` в `proactive_insights.py` и `digest.py`.
+- **P1-2:** кэширование `EmbeddingEngine` и `Reranker` в MCP-поиске и `SearchEngine`; `importlib.import_module` вместо `__import__`.
+- **P1-3:** потокобезопасность `Database` (`threading.RLock`, вложенные `SAVEPOINT`, валидация имени savepoint), `mcp/resources.py::read_resource` через `_runtime.get_executor()`.
+- **P1-4:** нормализация UTC-сравнений через SQLite `datetime(...)` в `storage/repos/queue.py`.
+- **P1-5:** fail-closed при сбое `prompt_scanner` в `llm_client.py` и передача в LLM-judge уже отредактированных сообщений (`_prepare_messages`).
+- **P1-6:** экранирование XML-атрибутов и нейтрализация `</untrusted_note>` в `agents/mcp/helpers.py`, унификация `tools_proactive.py`.
+- **P1-7:** CSRF-токен только через заголовок/тело в Web UI API; оптимистичная блокировка `revision` в `PendingManager.reject_change` и `api_pending_reject`.
+- **P1-8:** прямой проброс `UnsafeURLError` в `sources/url_fetch.py`; предупреждение о fallback-языке субтитров в `sources/youtube.py`.
+- **P1-9:** синхронизация всех 36 MCP-инструментов в `SKILL.md`, `.cursorrules` (включая `x` в `kb_add_source`), актуализация `scripts/legacy/README.md`; новый CI-скрипт `scripts/check_mcp_docs_sync.py`; выровнены версии `actions/upload-artifact` (v7.0.2) и `actions/download-artifact` (v7.0.0) в `collect.yml`.
+- **T1:** регрессионный сьют `tests/test_v074_p0_p1_regressions.py` на все P0/P1.
+
 ## [0.7.3] - 2026-12-24
 
 ### Исправления из независимого аудита (CodereviewKB/1.md, блоки R0/P0/P1/P2/L1/D1/T1)
