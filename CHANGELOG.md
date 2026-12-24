@@ -5,6 +5,14 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект следует [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.7.6] - 2026-12-24
+
+### DX и производительность (дорожная карта v0.7.5)
+- **RuntimeServices:** `kb_agent/core/runtime_services.py` — потокобезопасный кэш `EmbeddingEngine`, `Reranker` и `LLMClient` по отпечатку настроек с закрытием устаревших `httpx.Client`; используется в MCP (`_runtime`), `SearchEngine`, `Pipeline`, CLI и `SelfImprovementEngine`; `reset_runtime()` и тестовая фикстура закрывают кэш.
+- **Единый контракт ошибок:** `kb_agent/utils/errors.py` (`error_code`, `message`, `retryable`, `hint`); MCP `ErrorOutput`/`_error_result` отдают новые поля и сохраняют legacy `code`; CLI JSON-ошибки (`error_payload`/`output_error`) добавляют `error_code`/`retryable`/`hint` и сохраняют legacy `error`; код `unavailable` для отсутствующих зависимостей.
+- **Векторный индекс:** `kb_agent/core/vector_index.py` — in-memory снимок векторов `note_chunks` (готовая numpy-матрица float32 по размерностям, fallback через `array("f")`); инвалидация по `PRAGMA data_version`, `conn.total_changes` и stat файла БД/WAL; поиск остаётся точным kNN, фильтрация приватности/архива выполняется в памяти.
+- **T1:** регрессионный сьют `tests/test_v076_fixes.py`.
+
 ## [0.7.5] - 2026-12-24
 
 ### Исправления P2/P3 из независимого аудита v0.7.3

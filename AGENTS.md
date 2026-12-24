@@ -6,12 +6,12 @@
 - `kb_agent/sources/` — коллекторы источников (`telegram`, `youtube`, `rss`, `local_files`, `web`, `email`, `x`) и `registry.py` (импорт из Pocket/Obsidian/Notion реализован в `kb_agent/core/import_core.py`).
 - `kb_agent/processing/` — `pipeline.py` (основной конвейер обработки), `llm_client.py` (вызов LLM, circuit breaker, retry, JSON extraction), `privacy.py` (маскировка PII, приватные теги/источники, `is_local_provider`).
 - `kb_agent/storage/` — `state.py` (SQLite WAL + FTS5 + миграции схемы), `vault.py` (Markdown-заметки с YAML frontmatter, атомарная запись), `pending.py` (pending-подтверждения с `BEGIN IMMEDIATE` и `SAVEPOINT`), `catalog.py`.
-- `kb_agent/core/` — `embeddings.py` (E5-префиксы `query:` / `passage:`), `search.py`, `memory.py`, `digest.py`, `insights.py`, `proactive_insights.py`, `graph.py`, `contradictions.py`, `import_core.py`, `self_improvement.py`, `metrics.py`.
+- `kb_agent/core/` — `embeddings.py` (E5-префиксы `query:` / `passage:`), `vector_index.py` (in-memory индекс `note_chunks`), `runtime_services.py` (кэш `EmbeddingEngine`/`Reranker`/`LLMClient`), `search.py`, `memory.py`, `digest.py`, `insights.py`, `proactive_insights.py`, `graph.py`, `contradictions.py`, `import_core.py`, `self_improvement.py`, `metrics.py`.
 - `kb_agent/agents/mcp_server.py` — точка входа MCP-сервера (stdio JSON-RPC), реэкспорт пакета `kb_agent.agents.mcp`; 3-уровневая модель прав инструментов.
 - `kb_agent/cli/` — Typer CLI (`kb-agent ...`).
 - `kb_agent/webui/` — интерактивный Web UI (`kb-agent webui`): Bearer-токен (`KB_WEBUI_TOKEN`), CSRF double-submit, заголовки безопасности (CSP с nonce); API (`/api/graph`, `/api/insights`, `/api/pending`, `/api/notes/{id}/feedback`) и HTML-страницы (`/`, `/notes/{id}`, `/pending`, `/insights`). Приватные заметки исключаются по умолчанию (`include_private=False`).
 - `kb_agent/agents/mcp/` — пакет MCP-ресурсов и инструментов: `resources.py` (реквизиты `kb://moc`, `kb://digests/latest`, `kb://insights/unread`, `kb://notes/{note_id}`, `kb://topics/{topic}`, `kb://projects/{slug}/insights`), `tools_proactive.py`, `tools_memory.py`, `tools_agent_write.py`, `tools_context_pack.py`, `runtime.py` (`_Runtime` кэш), `registry.py`.
-- `kb_agent/utils/` — `net_security.py` (SSRF-защита), `prompt_security.py` (PromptScanner), `logger.py` (SecretFilter), `language.py`, `frontmatter.py`, `stemmer.py`.
+- `kb_agent/utils/` — `net_security.py` (SSRF-защита), `prompt_security.py` (PromptScanner), `errors.py` (единый контракт ошибок `error_code`/`retryable`/`hint`), `logger.py` (SecretFilter), `language.py`, `frontmatter.py`, `stemmer.py`.
 - `config/prompts/` и `kb_agent/resources/prompts/` — зеркалируемые промпты (должны быть идентичны байт-в-байт).
 
 ## Обязательные команды проверки
