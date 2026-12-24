@@ -24,7 +24,7 @@ kb-agent mcp-serve
 
 ### 1. Read-only (доступны сразу)
 
-`kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`, `kb_recall`, `kb_semantic_search`, `kb_hybrid_search`, `kb_ask_with_sources`, `kb_get_entity`, `kb_graph_neighbors`, `kb_metrics`.
+`kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`, `kb_recall`, `kb_context_pack`, `kb_semantic_search`, `kb_hybrid_search`, `kb_ask_with_sources`, `kb_get_entity`, `kb_graph_neighbors`, `kb_metrics`, `kb_pull_proactive_insights`.
 
 #### kb_search
 Поиск по заметкам базы знаний через FTS5 с пагинацией.
@@ -56,19 +56,23 @@ kb-agent mcp-serve
 - `kb_digest` — генерация дайджеста за период (при сохранении пишет файл в vault)
 - `kb_moc` — генерация карты содержания (Map of Content) в vault
 - `kb_export_graph` — `format` (`json` | `obsidian`, по умолчанию `json`): экспорт графа в `vault/Graph/`
+- `kb_draft_note` — создание черновика заметки в vault с дедупликацией и индексацией
+- `kb_ingest_url` — безопасное извлечение URL (`safe_fetch_bytes`) и постановка в `raw_queue`
+- `kb_link_notes` — создание явной связи между двумя заметками в графе знаний
 
 ### 3. Pending write-инструменты (требуют подтверждения человеком)
 
 Каждый вызов создаёт pending-запрос и возвращает `change_id`. Изменение применяется только
 после явного подтверждения человеком через `kb-agent confirm <change_id>`:
 
-- `kb_add_source` — `source_type` (`telegram` | `youtube` | `rss` | `local_files` | `web` | `email` | `pocket`), `channel`/`url`/`path`, `enabled`
+- `kb_add_source` — `source_type` (`telegram` | `youtube` | `rss` | `local_files` | `web` | `email` | `pocket` | `x`), `channel`/`url`/`path`, `enabled`
 - `kb_remove_source` — `source_id`
 - `kb_enable_source` — `source_id`, `enabled`
 - `kb_update_profile` — `updates` (объект с полями профиля)
 - `kb_revert_prompt` — `prompt_name`, `version` (необязательно)
 - `kb_reject_proposal` — `proposal_id`, `reason` (необязательно)
 - `kb_propose_merge` — `keep_note_id`, `drop_note_id` (обязательные), `reason`
+- `kb_append_to_note` — `note_id`, `text` (обязательные): предложение на дописывание блока в заметку
 
 ## Проактивные авто-инсайты (v0.7.0)
 
