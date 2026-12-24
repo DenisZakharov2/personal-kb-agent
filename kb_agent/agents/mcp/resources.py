@@ -190,9 +190,17 @@ def _read_resource_sync(uri_str: str) -> str:
             sid = n.get("source_id")
             if excluded_fn is not None and excluded_fn(sid):
                 continue
-            title = n.get("title") or n.get("note_id") or "Без названия"
-            topic = n.get("topic") or "Общее"
+            title = (
+                str(n.get("title") or n.get("note_id") or "Без названия")
+                .replace("[", "(")
+                .replace("]", ")")
+                .replace("|", "/")
+            )
+            topic = str(n.get("topic") or "Общее").replace("[", "(").replace("]", ")")
             lines.append(f"- [[{n.get('note_id')}|{title}]] ({topic})")
+        if len(notes) >= 1000:
+            lines.append("")
+            lines.append("_Примечание: список ограничен первыми 1000 заметками._")
         return "\n".join(lines)
 
     if path == "/digests/latest":
@@ -210,7 +218,8 @@ def _read_resource_sync(uri_str: str) -> str:
                 if config.vault_dir
                 else Path(config.data_dir).resolve() / "vault"
             )
-            if p.exists() and p.resolve().is_relative_to(vault_root.resolve()):
+            resolved_p = p.resolve()
+            if resolved_p.is_relative_to(vault_root.resolve()) and resolved_p.exists():
                 return _wrap_untrusted_note(
                     p.read_text(encoding="utf-8"), digest.get("digest_id", "latest"), "Дайджест"
                 )
@@ -235,6 +244,9 @@ def _read_resource_sync(uri_str: str) -> str:
             raise ValueError(f"Заметка не найдена: {note_id}")
         if note.get("is_private"):
             raise ValueError(f"Заметка {note_id} приватная и недоступна через ресурс")
+        excluded_fn = llm.is_source_excluded if hasattr(llm, "is_source_excluded") else None
+        if excluded_fn is not None and excluded_fn(note.get("source_id")):
+            raise ValueError(f"Заметка {note_id} относится к исключённому источнику (KB_REDACT_SOURCES)")
         content = note.get("content") or note.get("raw_content") or ""
         title = note.get("title") or note_id
         return _wrap_untrusted_note(content, note_id, title)
@@ -263,9 +275,30 @@ def _read_resource_sync(uri_str: str) -> str:
         session_raw = state.get_session(session_id)
         session: dict[str, Any] | None = session_raw if isinstance(session_raw, dict) else None
         memories = state.list_memories(session_id=session_id, limit=100, namespace="default")
+        wrapped_memories = [
+            {
+                **m,
+                "content": _wrap_untrusted_note(
+                    str(m.get("content") or ""),
+                    str(m.get("memory_id") or session_id),
+                    "Память сессии",
+                ),
+            }
+            for m in memories
+        ]
+        wrapped_session = (
+            {
+                **session,
+                "summary": _wrap_untrusted_note(
+                    str(session.get("summary") or ""), session_id, "Сводка сессии"
+                ),
+            }
+            if session and session.get("summary")
+            else session
+        )
         session_result: Any = {
-            "session": session,
-            "memories": memories,
+            "session": wrapped_session,
+            "memories": wrapped_memories,
         }
         return json.dumps(session_result, ensure_ascii=False, indent=2, default=str)
 
@@ -299,11 +332,18 @@ def _read_resource_sync(uri_str: str) -> str:
                 "trigger_type": it["trigger_type"],
                 "severity": it["severity"],
                 "utility_score": it["utility_score"],
-                "title": it["title"],
+                "title": _wrap_untrusted_note(str(it["title"]), f"{it['insight_id']}:title", it["title"]),
                 "statement": _wrap_untrusted_note(it["statement"], it["insight_id"], it["title"]),
-                "project_impact": it["project_impact"],
-                "recommended_action": it["recommended_action"],
-                "evidence_notes": it["evidence_notes"],
+                "project_impact": _wrap_untrusted_note(
+                    str(it.get("project_impact") or ""), f"{it['insight_id']}:impact", it["title"]
+                ),
+                "recommended_action": _wrap_untrusted_note(
+                    str(it.get("recommended_action") or ""), f"{it['insight_id']}:action", it["title"]
+                ),
+                "evidence_notes": [
+                    _wrap_untrusted_note(str(ev), f"{it['insight_id']}:evidence", it["title"])
+                    for ev in (it.get("evidence_notes") or [])
+                ],
                 "created_at": it["created_at"],
             }
             for it in raw_items

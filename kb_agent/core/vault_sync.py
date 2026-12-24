@@ -269,7 +269,7 @@ class VaultSynchronizer:
         )
 
         # Пересчитываем чанки и эмбеддинги для этой заметки.
-        self.state.embeddings.save_note_chunks(note_id, [])  # очистка старых
+        self.state.embeddings.save_note_chunks(note_id, [], conn=conn)
         # chunks будут пересчитаны при следующем reindex-embeddings или через
         # отдельный вызов; здесь только помечаем для переиндексации.
 

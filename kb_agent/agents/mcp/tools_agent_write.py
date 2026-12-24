@@ -267,11 +267,17 @@ def kb_ingest_url_handler(_ctx: Any, args: IngestUrlInput) -> Any:
         return _error_result("validation_error", str(exc))
 
     # Определяем source_type и нормализуем source_id по URL.
+    from kb_agent.sources.url_fetch import (
+        _is_telegram,
+        _is_youtube,
+        build_url_external_id,
+    )
+
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower()
-    if "youtube" in host or "youtu.be" in host:
+    if _is_youtube(host):
         source_type = "youtube"
-    elif "t.me" in host or "telegram" in host:
+    elif _is_telegram(host):
         source_type = "telegram"
     else:
         source_type = "web"
@@ -281,7 +287,7 @@ def kb_ingest_url_handler(_ctx: Any, args: IngestUrlInput) -> Any:
     except ValueError:
         norm_source_id = source_type
 
-    external_id = parsed.netloc + parsed.path
+    external_id = build_url_external_id(url)
     # Проверка дублей по norm_source_id (а не по хардкоду "web"), до скачивания.
     if state.get_queue_item_by_external(norm_source_id, external_id) is not None:
         return _error_result("invalid_argument", f"URL уже в очереди: {url}")

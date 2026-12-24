@@ -34,7 +34,20 @@ def main() -> int:
             print(f"  - {name}: {ver}", file=sys.stderr)
         return 1
 
-    print(f"✓ Версии синхронны ({pyproject_ver})")
+    minor_series = ".".join(pyproject_ver.split(".")[:2]) + ".x"
+    doc_checks = [
+        (ROOT / "SECURITY.md", rf"\|\s*{re.escape(minor_series)}\s*\|"),
+        (ROOT / "docs/architecture.md", rf"\(v{re.escape(minor_series)}\)"),
+    ]
+    for doc_path, pat in doc_checks:
+        if doc_path.exists() and not re.search(pat, doc_path.read_text(encoding="utf-8")):
+            print(
+                f"✗ Рассинхрон серии версий ({minor_series}) в {doc_path.relative_to(ROOT)}",
+                file=sys.stderr,
+            )
+            return 1
+
+    print(f"✓ Версии синхронны ({pyproject_ver}, серия {minor_series})")
     return 0
 
 

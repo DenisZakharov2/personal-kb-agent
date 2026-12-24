@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from typing import Any
 
 from kb_agent.storage.db import Database
@@ -102,15 +103,16 @@ class EmbeddingRepository:
         self,
         note_id: str,
         chunks: list[tuple[int, str, bytes, str, int, int, int]],
+        conn: sqlite3.Connection | None = None,
     ) -> None:
         """Сохраняет чанки заметки.
 
         ``chunks`` — список кортежей:
         (chunk_index, text, embedding_blob, model, dimension, char_start, char_end).
         chunk_id формируется как ``f"{note_id}:{chunk_index}"``.
+        Если передан ``conn``, выполняется внутри уже открытой транзакции
+        вызвающего кода (избегает «cannot start a transaction within a transaction»).
         """
-        conn = self.db.connect()
-        conn.execute("DELETE FROM note_chunks WHERE note_id = ?", (note_id,))
         rows = [
             (
                 f"{note_id}:{idx}",
@@ -125,16 +127,22 @@ class EmbeddingRepository:
             )
             for idx, text, embedding_blob, model, dimension, char_start, char_end in chunks
         ]
-        conn.executemany(
-            """
-            INSERT INTO note_chunks
-                (chunk_id, note_id, chunk_index, text, char_start, char_end,
-                 embedding_blob, model, dimension)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            rows,
-        )
-        conn.commit()
+        def _exec(c: sqlite3.Connection) -> None:
+            c.execute("DELETE FROM note_chunks WHERE note_id = ?", (note_id,))
+            c.executemany(
+                """
+                INSERT INTO note_chunks
+                    (chunk_id, note_id, chunk_index, text, char_start, char_end,
+                     embedding_blob, model, dimension)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+        if conn is not None:
+            _exec(conn)
+        else:
+            with self.db.transaction() as tx_conn:
+                _exec(tx_conn)
 
     # --------------------------------------------------- note_chunks get
     def get_note_chunks(self, note_id: str, limit: int = 100) -> list[dict[str, Any]]:

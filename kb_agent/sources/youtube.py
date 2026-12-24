@@ -324,7 +324,11 @@ def _collect_one_channel(
             title=title,
             raw_text=raw_text,
             raw_hash=raw_hash,
-            published_at=v.get("upload_date"),
+            published_at=(
+                f"{str(v['upload_date'])[:4]}-{str(v['upload_date'])[4:6]}-{str(v['upload_date'])[6:8]}"
+                if v.get("upload_date") and len(str(v["upload_date"])) == 8 and str(v["upload_date"]).isdigit()
+                else v.get("upload_date")
+            ),
         )
         if queue_id is None:
             skipped_for_channel += 1

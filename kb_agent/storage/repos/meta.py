@@ -462,11 +462,7 @@ class MetaRepository:
         conn: sqlite3.Connection | None = None,
     ) -> bool:
         """Атомарно активирует версию промпта."""
-        c = conn or self.db.connect()
-        own = conn is None
-        try:
-            if own:
-                c.execute("BEGIN IMMEDIATE")
+        def _apply(c: sqlite3.Connection) -> bool:
             target = c.execute(
                 """
                 SELECT 1 FROM prompt_history
@@ -475,8 +471,6 @@ class MetaRepository:
                 (prompt_name, version),
             ).fetchone()
             if target is None:
-                if own:
-                    c.rollback()
                 return False
             c.execute(
                 "UPDATE prompt_history SET is_active = 0 WHERE prompt_name = ?",
@@ -490,8 +484,6 @@ class MetaRepository:
                 """,
                 (prompt_name, version),
             )
-            if own:
-                c.commit()
             logger.info(
                 "Промпт %s: версия %s активирована (подтвердил %s)",
                 prompt_name,
@@ -499,10 +491,11 @@ class MetaRepository:
                 confirmed_by,
             )
             return True
-        except Exception:
-            if own:
-                c.rollback()
-            raise
+
+        if conn is not None:
+            return _apply(conn)
+        with self.db.transaction() as tx:
+            return _apply(tx)
 
     # ------------------------------------------------------------------- stats
     def stats(self) -> dict[str, Any]:

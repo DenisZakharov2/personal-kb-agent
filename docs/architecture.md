@@ -1,4 +1,4 @@
-# Архитектура kb-agent (v0.7.x)
+# Архитектура kb-agent (v0.8.x)
 
 > Актуальное описание модульной архитектуры. Монолитные `state.py` и `mcp_server.py`
 > разбиты на пакеты `kb_agent/storage/repos/*`, `kb_agent/agents/mcp/*`, `kb_agent/webui/*`.

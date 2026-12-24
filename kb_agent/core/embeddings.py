@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib
 import math
 import re
+import threading
 from dataclasses import dataclass
 from typing import Any
 
@@ -147,36 +148,46 @@ class EmbeddingEngine:
             self._model_class = None
             return False
 
+    def _get_lock(self) -> threading.RLock:
+        lock = getattr(self, "_lock", None)
+        if lock is None:
+            lock = threading.RLock()
+            self._lock = lock
+        return lock
+
     def _load(self) -> bool:
-        """Ленивая загрузка локальной модели (для remote — просто проверка)."""
-        if not self._available:
-            return False
-        if self.is_remote:
-            return True
-        if self._model is not None:
-            return True
-        try:
-            kwargs: dict[str, Any] = {}
-            if self.device:
-                kwargs["device"] = self.device
-            self._model = self._model_class(self.model_name, **kwargs)
-            logger.info("Модель эмбеддингов загружена: %s", self.model_name)
-            return True
-        except Exception as exc:  # noqa: BLE001
-            logger.error("Не удалось загрузить модель эмбеддингов %s: %s", self.model_name, exc)
-            self._available = False
-            return False
+        """Ленивая загрузка локальной модели (потокобезопасно)."""
+        with self._get_lock():
+            if not self._available:
+                return False
+            if self.is_remote:
+                return True
+            if self._model is not None:
+                return True
+            try:
+                kwargs: dict[str, Any] = {}
+                if self.device:
+                    kwargs["device"] = self.device
+                self._model = self._model_class(self.model_name, **kwargs)
+                logger.info("Модель эмбеддингов загружена: %s", self.model_name)
+                return True
+            except Exception as exc:  # noqa: BLE001
+                logger.error("Не удалось загрузить модель эмбеддингов %s: %s", self.model_name, exc)
+                self._available = False
+                return False
 
     def _get_http_client(self) -> httpx.Client:
-        if self._http_client is None:
-            self._http_client = httpx.Client(timeout=60.0, trust_env=False)
-        return self._http_client
+        with self._get_lock():
+            if self._http_client is None:
+                self._http_client = httpx.Client(timeout=60.0, trust_env=False)
+            return self._http_client
 
     def close(self) -> None:
-        """Закрывает постоянный HTTP-клиент (keep-alive пул)."""
-        client = self._http_client
-        if client is not None:
+        """Закрывает постоянный HTTP-клиент (потокобезопасно)."""
+        with self._get_lock():
+            client = self._http_client
             self._http_client = None
+        if client is not None:
             client.close()
 
     def _embed_remote(self, text: str) -> EmbeddingResult | None:

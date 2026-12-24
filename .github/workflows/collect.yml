@@ -85,7 +85,7 @@ jobs:
             echo "::notice::Артефакт с состоянием не найден — начинаем с чистой базы."
             exit 0
           fi
-          openssl enc -d -aes-256-cbc -pbkdf2 \
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
             -in "${archive}" \
             -out "${RUNNER_TEMP}/kb-state.tar.gz" \
             -pass env:KB_STATE_ENCRYPTION_KEY
@@ -163,7 +163,7 @@ jobs:
           fi
           cd "${RUNNER_TEMP}"
           tar -czf kb-state.tar.gz kb-data kb-vault
-          openssl enc -aes-256-cbc -pbkdf2 -salt \
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
             -in kb-state.tar.gz \
             -out kb-state.enc \
             -pass env:KB_STATE_ENCRYPTION_KEY

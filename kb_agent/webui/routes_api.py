@@ -222,6 +222,8 @@ async def api_pending_approve(
     revision = body.get("revision")
     if revision is None:
         raise HTTPException(status_code=400, detail="revision is required")
+    if isinstance(revision, bool):
+        raise HTTPException(status_code=422, detail="revision must be an integer")
     try:
         revision_int = int(revision)
     except (TypeError, ValueError):
@@ -276,12 +278,14 @@ async def api_pending_reject(
         raise HTTPException(status_code=403, detail="Invalid CSRF token")
 
     revision_raw = body.get("revision")
-    revision: int | None = None
-    if revision_raw is not None:
-        try:
-            revision = int(revision_raw)
-        except (TypeError, ValueError):
-            raise HTTPException(status_code=422, detail="revision must be an integer")
+    if revision_raw is None:
+        raise HTTPException(status_code=400, detail="revision is required")
+    if isinstance(revision_raw, bool):
+        raise HTTPException(status_code=422, detail="revision must be an integer")
+    try:
+        revision = int(revision_raw)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="revision must be an integer")
 
     await anyio.to_thread.run_sync(_reject_pending_sync, request, change_id, revision)
     return {"status": "rejected", "change_id": change_id}
@@ -313,10 +317,13 @@ async def api_note_feedback(
     if not verify_csrf_token(request, csrf_token or None):
         raise HTTPException(status_code=403, detail="Invalid CSRF token")
     score_raw = body.get("score")
-    try:
-        score = int(score_raw) if score_raw is not None else None
-    except (TypeError, ValueError):
+    if isinstance(score_raw, bool):
         score = None
+    else:
+        try:
+            score = int(score_raw) if score_raw is not None else None
+        except (TypeError, ValueError):
+            score = None
     comment = str(body.get("comment") or "")
     if score is None or not (1 <= score <= 5):
         raise HTTPException(status_code=422, detail="score must be 1..5")
@@ -478,10 +485,16 @@ async def api_insights_ack(
         raise HTTPException(status_code=403, detail="Invalid CSRF token")
 
     status = str(body.get("status") or "").strip()
-    try:
-        snooze_days = int(body.get("snooze_days") or 7)
-    except (TypeError, ValueError):
+    raw_snooze = body.get("snooze_days")
+    if raw_snooze is None or raw_snooze == "":
+        snooze_days = 7
+    elif isinstance(raw_snooze, bool):
         raise HTTPException(status_code=422, detail="snooze_days must be an integer in 1..365")
+    else:
+        try:
+            snooze_days = int(raw_snooze)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="snooze_days must be an integer in 1..365")
     if not (1 <= snooze_days <= 365):
         raise HTTPException(status_code=422, detail="snooze_days must be in range 1..365")
     user_note = str(body.get("user_note")) if body.get("user_note") is not None else None
@@ -517,7 +530,7 @@ def _update_insights_settings_sync(request: Request, body: dict[str, Any]) -> di
                 max_per_project_week=body.get("max_per_project_week"),
                 cooldown_days=body.get("cooldown_days"),
                 window_days=body.get("window_days"),
-                onboarding_completed=body.get("onboarding_completed", True),
+                onboarding_completed=body.get("onboarding_completed"),
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

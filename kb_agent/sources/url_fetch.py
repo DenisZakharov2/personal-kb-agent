@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import hashlib
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse
 
 from kb_agent import __version__
 from kb_agent.sources.web import extract_web_page
@@ -20,12 +20,40 @@ logger = setup_logger("kb_agent.sources.url_fetch")
 _USER_AGENT = f"Mozilla/5.0 (X11; Linux x86_64) kb-agent/{__version__}"
 
 
+_TRACKING_QUERY_PARAMS = frozenset(
+    {"fbclid", "gclid", "si", "igshid", "mc_cid", "mc_eid", "ref_src", "ref_url"}
+)
+
+
+def _host_matches(host: str, domains: tuple[str, ...]) -> bool:
+    clean = host.strip().lower().rstrip(".")
+    return any(clean == d or clean.endswith("." + d) for d in domains)
+
+
 def _is_youtube(host: str) -> bool:
-    return "youtube" in host or "youtu.be" in host
+    return _host_matches(host, ("youtube.com", "youtu.be"))
 
 
 def _is_telegram(host: str) -> bool:
-    return "t.me" in host or "telegram" in host
+    return _host_matches(host, ("t.me", "telegram.me", "telegram.org"))
+
+
+def build_url_external_id(url: str) -> str:
+    """Строит стабильный external_id с учётом значимых query-параметров."""
+    parsed = urlparse(url)
+    base = (parsed.netloc or "").lower() + (parsed.path or "")
+    if not parsed.query:
+        return base
+    kept = [
+        (k, v)
+        for k, v in parse_qsl(parsed.query, keep_blank_values=False)
+        if not k.lower().startswith("utm_") and k.lower() not in _TRACKING_QUERY_PARAMS
+    ]
+    if not kept:
+        return base
+    kept.sort()
+    return f"{base}?{urlencode(kept)}"
+
 
 
 def fetch_and_extract_url(url: str) -> dict:
@@ -53,7 +81,7 @@ def fetch_and_extract_url(url: str) -> dict:
     else:
         source_type = "web"
 
-    external_id = parsed.netloc + parsed.path
+    external_id = build_url_external_id(url)
     canonical_url = parsed.geturl()
 
     raw_text = ""

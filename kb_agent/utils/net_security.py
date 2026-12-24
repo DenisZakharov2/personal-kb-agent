@@ -48,7 +48,7 @@ def _validate_and_resolve_url(url: str, *, resolve_dns: bool = True) -> tuple[st
     parsed = urlparse(cleaned)
     if parsed.scheme not in ("http", "https"):
         raise UnsafeURLError(f"Недопустимая схема URL (разрешены только http/https): {cleaned}")
-    host = (parsed.hostname or "").strip().lower()
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
     if not host:
         raise UnsafeURLError(f"Отсутствует хост в URL: {cleaned}")
     if host in ("localhost", "localhost.localdomain") or host.endswith(".local"):
@@ -125,7 +125,7 @@ def _build_pinned_request(
     req_headers = {"Host": parsed.netloc}
     extensions: dict[str, object] = {}
     if parsed.scheme == "https":
-        extensions["sni_hostname"] = host.encode("ascii")
+        extensions["sni_hostname"] = host.encode("idna")
     return client.build_request(
         "GET",
         pinned_url,
@@ -152,11 +152,14 @@ def safe_fetch_bytes(
     resolve_dns = transport is None
     current_url, validated_ips = _validate_and_resolve_url(url, resolve_dns=resolve_dns)
 
+    initial_origin = (urlparse(current_url).scheme, urlparse(current_url).netloc.lower())
+    active_headers = dict(headers) if headers else None
+    sensitive_hdrs = {"authorization", "cookie", "proxy-authorization"}
+
     with httpx.Client(
         transport=transport,
         timeout=timeout,
         follow_redirects=False,
-        headers=headers,
         trust_env=False,
     ) as client:
         for _ in range(max_redirects + 1):
@@ -166,16 +169,32 @@ def safe_fetch_bytes(
                 validated_ips,
                 pin_ip=resolve_dns,
             )
+            if active_headers:
+                for k, v in active_headers.items():
+                    if k.lower() != "host":
+                        request.headers[k] = v
             response = client.send(request, stream=True)
             try:
                 if response.status_code in (301, 302, 303, 307, 308):
-                    location = response.headers.get("location")
+                    location = (response.headers.get("location") or "").strip()
                     if not location:
-                        response.raise_for_status()
+                        raise UnsafeURLError(
+                            f"Ответ {response.status_code} без заголовка Location для {current_url}"
+                        )
                     next_url = urljoin(current_url, location)
                     current_url, validated_ips = _validate_and_resolve_url(
                         next_url, resolve_dns=resolve_dns
                     )
+                    next_origin = (
+                        urlparse(current_url).scheme,
+                        urlparse(current_url).netloc.lower(),
+                    )
+                    if active_headers and next_origin != initial_origin:
+                        active_headers = {
+                            k: v
+                            for k, v in active_headers.items()
+                            if k.lower() not in sensitive_hdrs
+                        }
                     continue
 
                 response.raise_for_status()

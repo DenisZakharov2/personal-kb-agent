@@ -5,6 +5,24 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект следует [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.8.1] - 2026-12-24
+
+### Безопасность и аудит v0.8.0 → v0.8.1
+- **P1-1:** Единый helper `wrap_untrusted_text()` в `prompt_security.py` с экранированием `</untrusted_note>` и атрибутов; применён повсеместно (поиск, инсайты, память, проактивные инсайты).
+- **P1-2:** LLM-as-judge переведён на fail-closed (явный ALLOW, пустой ответ = block), чанкование длинных текстов, thread-local флаг рекурсии, Lock на HTTP-клиент.
+- **P1-3:** MCP Prompts возвращают `PromptMessage(role="user", ...)` вместо голого `TextContent`.
+- **P1-4:** `include_private=False` в WebUI index, `is_source_excluded` в `kb_get_note`/`kb://notes/{note_id}`, дайджест фильтруется по приватности.
+- **P1-5:** `revision` обязателен и валидируется (не bool) в `api_pending_reject` и двух смежных точках.
+- **P1-6:** `external_id` включает нормализованные query-параметры (без utm_*/fbclid/gclid/si).
+- **P1-7:** `SourceManager.run_collection()` добавляет ошибки сборщиков в `result.errors`, не трогает упавшие источники.
+- **P1-8:** `LLMClient` потокобезопасен (`threading.local()` для judge, `Lock` на `_http_client`).
+- **P1-9:** `claim_next`/`activate_prompt_version`/`save_note_chunks` через `db.transaction()`, `backup_to()` под `_lock`.
+- **P2 (S1-S9, B1-B12):** маскировка секретов в логах (exc_info, Bearer, query), SSRF (redirect headers, IDN, пустой Location, localhost.), path containment в vault, гомоглифы в сканере, rate limiter после `get_spec`, `.strip()` на токене, `TrustedHostMiddleware` + security headers, allowlist для `local_files`, zip-bomb/PDF лимиты, Bearer не на локальный провайдер, валидация slug Telegram.
+- **B3/B4:** транзакционность `save_note_chunks` и атомарность `archive_note`/`restore_note` с откатом `os.replace`.
+- **B6/B7:** `split("/")` для `data-post` Telegram, `CHARSET None` и экранирование в IMAP.
+- **B9:** `kb_pull_proactive_insights` default `mark_shown=False`.
+- **P3:** `"model": ""` → `e.model`, `import_module("numpy")` кэширован, `configure_file_logging` один handler, ERROR_HINTS дополнены, `prompt_scanner` в `__all__`, `_MODEL_CACHE` очищается в `close()`, атомарный `.bak`, `_is_loopback_hostname` дедуплицирован, `auto_ollama_active` флаг, `is_loopback_host` `.strip().lower()`, Markdown экранирование в `/moc`, TOCTOU в `kb_draft_note`, `help` из docstring.
+
 ## [0.8.0] - 2026-12-24
 
 ### Декомпозиция P2-1 и двуязычная документация

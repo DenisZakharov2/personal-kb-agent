@@ -18,7 +18,7 @@ class TestLlmJudge:
         assert parse("BLOCK") is False
         assert parse("The verdict is BLOCK because...") is False
         assert parse("allow: legitimate content") is True
-        assert parse("no verdict here") is True  # fail-open
+        assert parse("no verdict here") is False  # fail-closed
 
     def test_judge_allows_parses_llm_answer(self, config):
         client = LLMClient(config)
@@ -38,7 +38,7 @@ class TestLlmJudge:
             latency_ms=0.0,
             error="down",
         )
-        assert client._llm_judge_allows("текст") is True
+        assert client._llm_judge_allows("текст") is False  # fail-closed
 
     def test_judge_blocks_suspicious_request(self, config, monkeypatch):
         judge_config = config.model_copy(update={"llm_judge_enabled": True})

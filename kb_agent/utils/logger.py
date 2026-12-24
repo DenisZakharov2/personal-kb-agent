@@ -36,6 +36,17 @@ _LOG_MAX_BYTES = 5 * 1024 * 1024
 _LOG_BACKUP_COUNT = 5
 
 
+_SECRET_PATTERNS.extend(
+    [
+        (re.compile(r"(Bearer\s+)[A-Za-z0-9._\-]{8,}", re.IGNORECASE), r"\1***"),
+        (
+            re.compile(r"([?&](?:api_key|key|token|access_token)=)[^&\s]+", re.IGNORECASE),
+            r"\1***",
+        ),
+    ]
+)
+
+
 def mask_secrets(text: str) -> str:
     for pattern, replacement in _SECRET_PATTERNS:
         text = pattern.sub(replacement, text)
@@ -75,6 +86,13 @@ def _has_file_handler(logger: logging.Logger, path: Path) -> bool:
     )
 
 
+class SafeTextFormatter(logging.Formatter):
+    """Текстовый форматтер, маскирующий секреты в traceback (exc_info)."""
+
+    def formatException(self, ei: object) -> str:
+        return mask_secrets(super().formatException(ei))  # type: ignore[arg-type]
+
+
 class JsonFormatter(logging.Formatter):
     """Структурированный JSON-лог: одна запись — один JSON-объект (P4)."""
 
@@ -83,17 +101,17 @@ class JsonFormatter(logging.Formatter):
             "ts": datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat(),
             "level": record.levelname,
             "logger": record.name,
-            "message": record.getMessage(),
+            "message": mask_secrets(record.getMessage()),
         }
         if record.exc_info and record.exc_info[0] is not None:
-            payload["exc_info"] = self.formatException(record.exc_info)
+            payload["exc_info"] = mask_secrets(self.formatException(record.exc_info))
         return json.dumps(payload, ensure_ascii=False, default=str)
 
 
 def _make_formatter() -> logging.Formatter:
     if os.environ.get("KB_LOG_JSON", "").strip().lower() in ("1", "true", "yes"):
         return JsonFormatter()
-    return logging.Formatter(_LOGGER_FORMAT)
+    return SafeTextFormatter(_LOGGER_FORMAT)
 
 
 def setup_logger(

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from mcp.types import GetPromptResult, Prompt, PromptArgument, TextContent
+from mcp.types import GetPromptResult, Prompt, PromptArgument, PromptMessage, TextContent
 
 PROMPT_RU = {
     "kb_brief": """Вы — аналитический ассистент пользователя. Создайте краткий аналитический бриф по теме «{topic}» за период {period}.
@@ -170,7 +170,9 @@ async def get_prompt(name: str, arguments: dict[str, Any] | None) -> GetPromptRe
     period = str(args.get("period", "weekly"))
     goal = str(args.get("goal", ""))
     query = str(args.get("query", ""))
-    lang = str(args.get("lang", "ru"))
+    lang = str(args.get("lang", "ru")).strip().lower()
+    if lang not in ("ru", "en"):
+        lang = "ru"
 
     template = _get_prompt_text(name, lang)
     content = template.format(topic=topic, period=period, goal=goal, query=query, lang=lang)
@@ -178,7 +180,7 @@ async def get_prompt(name: str, arguments: dict[str, Any] | None) -> GetPromptRe
     return GetPromptResult(
         description=f"MCP промпт {name} на языке {lang}",
         messages=[
-            TextContent(type="text", text=content),  # type: ignore[list-item]
+            PromptMessage(role="user", content=TextContent(type="text", text=content)),
         ],
     )
 

@@ -53,6 +53,22 @@ def _is_ignored(path: Path, root: Path) -> bool:
     return path.name in IGNORED_FILES
 
 
+MAX_PDF_PAGES = 200
+MAX_DOCX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024  # 100 MB защита от zip-bomb
+
+
+def _validate_docx_archive(fpath: Path) -> None:
+    import zipfile
+
+    with zipfile.ZipFile(fpath, "r") as zf:
+        total_uncompressed = sum(info.file_size for info in zf.infolist())
+    if total_uncompressed > MAX_DOCX_UNCOMPRESSED_BYTES:
+        raise ValueError(
+            f"DOCX архив превышает лимит распакованного размера "
+            f"({total_uncompressed} > {MAX_DOCX_UNCOMPRESSED_BYTES} байт)"
+        )
+
+
 def _extract_text(fpath: Path) -> str:
     """Извлекает текст из файла в зависимости от расширения."""
     suffix = fpath.suffix.lower()
@@ -61,10 +77,17 @@ def _extract_text(fpath: Path) -> str:
     if suffix == ".pdf":
         doc = fitz.open(str(fpath))
         try:
-            return "\n".join(page.get_text() for page in doc)
+            pages = []
+            for idx, page in enumerate(doc):
+                if idx >= MAX_PDF_PAGES:
+                    logger.warning("PDF %s обрезан по лимиту %d страниц", fpath, MAX_PDF_PAGES)
+                    break
+                pages.append(page.get_text())
+            return "\n".join(pages)
         finally:
             doc.close()
     if suffix == ".docx":
+        _validate_docx_archive(fpath)
         doc = DocxDocument(str(fpath))
         return "\n".join(p.text for p in doc.paragraphs if p.text.strip())
     # Пользовательские расширения (extensions в конфиге источника) читаем как текст.
