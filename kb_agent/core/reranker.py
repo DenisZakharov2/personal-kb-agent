@@ -7,6 +7,8 @@ Cross-encoder (sentence-transformers) переоценивает пары (за�
 
 from __future__ import annotations
 
+import importlib
+import threading
 from typing import Any
 
 from kb_agent.config import AppConfig
@@ -15,6 +17,8 @@ from kb_agent.utils.logger import setup_logger
 logger = setup_logger("kb_agent.core.reranker")
 
 DEFAULT_RERANKER_MODEL = "BAAI/bge-reranker-v2-m3"
+_MODEL_CACHE: dict[str, Any] = {}
+_MODEL_CACHE_LOCK = threading.Lock()
 
 
 class Reranker:
@@ -33,7 +37,7 @@ class Reranker:
 
     def _check_available(self) -> bool:
         try:
-            self._model_class = __import__("sentence_transformers").CrossEncoder
+            self._model_class = importlib.import_module("sentence_transformers").CrossEncoder
             return True
         except ImportError:
             logger.warning(
@@ -50,8 +54,13 @@ class Reranker:
         if self._model is not None:
             return True
         try:
-            self._model = self._model_class(self.model_name)
-            logger.info("Reranker модель загружена: %s", self.model_name)
+            with _MODEL_CACHE_LOCK:
+                cached = _MODEL_CACHE.get(self.model_name)
+                if cached is None:
+                    cached = self._model_class(self.model_name)
+                    _MODEL_CACHE[self.model_name] = cached
+                    logger.info("Reranker модель загружена: %s", self.model_name)
+                self._model = cached
             return True
         except Exception as exc:  # noqa: BLE001
             logger.error("Не удалось загрузить reranker %s: %s", self.model_name, exc)

@@ -617,7 +617,11 @@ def kb_semantic_search_handler(_ctx: Any, args: SemanticSearchInput) -> Any:
     min_similarity = max(0.0, min(args.min_similarity, 1.0))
     from kb_agent.agents.mcp_server import EmbeddingEngine as _MEmbeddingEngine
 
-    semantic_engine: EmbeddingEngine = _MEmbeddingEngine(config=config)
+    semantic_engine: EmbeddingEngine = (
+        _runtime.get_embedding_engine(config)
+        if _MEmbeddingEngine is EmbeddingEngine
+        else _MEmbeddingEngine(config=config)
+    )
     if not semantic_engine.is_available():
         return _error_result(
             "internal_error",
@@ -686,7 +690,11 @@ def kb_hybrid_search_handler(_ctx: Any, args: HybridSearchInput) -> Any:
     alpha = max(0.0, min(1.0, args.alpha))
     from kb_agent.agents.mcp_server import EmbeddingEngine as _MEmbeddingEngine
 
-    hybrid_engine: EmbeddingEngine = _MEmbeddingEngine(config=config)
+    hybrid_engine: EmbeddingEngine = (
+        _runtime.get_embedding_engine(config)
+        if _MEmbeddingEngine is EmbeddingEngine
+        else _MEmbeddingEngine(config=config)
+    )
     if not hybrid_engine.is_available():
         return _error_result(
             "internal_error",

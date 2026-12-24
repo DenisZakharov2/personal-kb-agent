@@ -373,9 +373,12 @@ class SearchEngine:
         if not results:
             return results
         if reranker is None:
-            from kb_agent.core.reranker import Reranker
+            reranker = getattr(self, "_cached_reranker", None)
+            if reranker is None:
+                from kb_agent.core.reranker import Reranker
 
-            reranker = Reranker(config=self.config)
+                reranker = Reranker(config=self.config)
+                self._cached_reranker = reranker
         texts = [f"{r.title}\n{r.content}" for r in results]
         scores = reranker.score(query, texts)
         if scores is None:
@@ -400,7 +403,10 @@ class SearchEngine:
         Без доступного embedding-движка откатывается к обычному FTS-поиску.
         Возвращает {"query", "answer", "enough_data", "sources": [...]}.
         """
-        engine = embedding_engine or EmbeddingEngine(config=self.config)
+        engine = embedding_engine or getattr(self, "_cached_embedding_engine", None)
+        if engine is None:
+            engine = EmbeddingEngine(config=self.config)
+            self._cached_embedding_engine = engine
         hits: list[dict] = []
         if engine.is_available():
             hits = engine.hybrid_search(
