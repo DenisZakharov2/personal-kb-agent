@@ -14,9 +14,11 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
+import anyio
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from kb_agent.core.metrics import get_metrics
@@ -40,22 +42,36 @@ async def _form_or_json(request: Request) -> dict[str, Any]:
     """Читает параметры из Form (application/x-www-form-urlencoded) или JSON-тела.
 
     Браузерные формы посылают csrf_token/score/comment/revision в теле POST;
-    MCP/JS клиенты — JSON. Поддерживаем оба способа.
+    MCP/JS клиенты — JSON. Битый JSON возвращает HTTP 400, а не пустой словарь.
     """
+    content_type = (request.headers.get("content-type") or "").lower()
+    if "application/json" in content_type:
+        raw_bytes = await request.body()
+        if not raw_bytes.strip():
+            return {}
+        try:
+            raw = json.loads(raw_bytes)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="invalid JSON body") from exc
+        if not isinstance(raw, dict):
+            raise HTTPException(status_code=400, detail="JSON body must be an object")
+        return raw
+    if "application/x-www-form-urlencoded" in content_type or "multipart/form-data" in content_type:
+        try:
+            form = await request.form()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="invalid form body") from exc
+        return {k: v for k, v in form.items()}
+    body = await request.body()
+    if not body.strip():
+        return {}
     try:
-        form = await request.form()
-        data = {k: v for k, v in form.items()}
-        if data:
-            return data
-    except Exception:  # noqa: BLE001, S110 - intentionally silent, try next parser
-        pass
-    try:
-        raw = await request.json()
-        if isinstance(raw, dict):
-            return raw
-    except Exception:  # noqa: BLE001, S110 - intentionally silent, fall through to {}
-        pass
-    return {}
+        raw = json.loads(body)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="invalid request body") from exc
+    if not isinstance(raw, dict):
+        raise HTTPException(status_code=400, detail="request body must be an object")
+    return raw
 
 
 # ------------------------------------------------------------------ health
@@ -155,29 +171,8 @@ def api_pending(request: Request) -> Any:
     }
 
 
-@router.post("/api/pending/{change_id}/approve")
-async def api_pending_approve(
-    request: Request,
-    change_id: str,
-) -> Any:
-    """Подтверждает pending-запрос через PendingManager.confirm_change.
-
-    Использует клиентскую ``revision`` (оптимистичная блокировка): если не
-    передана — HTTP 400. При несовпадении ревизии ``confirm_change`` вернёт
-    False → HTTP 409 Conflict (запись в БД не меняется).
-    """
-    body = await _form_or_json(request)
-    csrf_token = str(body.get("csrf_token") or "")
-    if not verify_csrf_token(request, csrf_token or None):
-        raise HTTPException(status_code=403, detail="Invalid CSRF token")
-    revision = body.get("revision")
-    if revision is None:
-        raise HTTPException(status_code=400, detail="revision is required")
-    try:
-        revision = int(revision)
-    except (TypeError, ValueError):
-        raise HTTPException(status_code=422, detail="revision must be an integer")
-
+def _approve_pending_sync(request: Request, change_id: str, revision: int) -> None:
+    """Синхронная часть подтверждения pending (выполняется в worker-потоке)."""
     fresh_state = _fresh_state(request)
     try:
         pm = PendingManager(fresh_state, config=request.app.state.kb_config)
@@ -207,28 +202,37 @@ async def api_pending_approve(
         raise HTTPException(status_code=500, detail="pending change not applied")
     finally:
         fresh_state.close()
-    return {"status": "approved", "change_id": change_id}
 
 
-@router.post("/api/pending/{change_id}/reject")
-async def api_pending_reject(
+@router.post("/api/pending/{change_id}/approve")
+async def api_pending_approve(
     request: Request,
     change_id: str,
 ) -> Any:
-    """Отклоняет pending-запрос через PendingManager.reject_change с проверкой revision."""
+    """Подтверждает pending-запрос через PendingManager.confirm_change.
+
+    Использует клиентскую ``revision`` (оптимистичная блокировка): если не
+    передана — HTTP 400. При несовпадении ревизии ``confirm_change`` вернёт
+    False → HTTP 409 Conflict (запись в БД не меняется).
+    """
     body = await _form_or_json(request)
     csrf_token = str(body.get("csrf_token") or "")
     if not verify_csrf_token(request, csrf_token or None):
         raise HTTPException(status_code=403, detail="Invalid CSRF token")
+    revision = body.get("revision")
+    if revision is None:
+        raise HTTPException(status_code=400, detail="revision is required")
+    try:
+        revision_int = int(revision)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="revision must be an integer")
 
-    revision_raw = body.get("revision")
-    revision: int | None = None
-    if revision_raw is not None:
-        try:
-            revision = int(revision_raw)
-        except (TypeError, ValueError):
-            raise HTTPException(status_code=422, detail="revision must be an integer")
+    await anyio.to_thread.run_sync(_approve_pending_sync, request, change_id, revision_int)
+    return {"status": "approved", "change_id": change_id}
 
+
+def _reject_pending_sync(request: Request, change_id: str, revision: int | None) -> None:
+    """Синхронная часть отклонения pending (выполняется в worker-потоке)."""
     fresh_state = _fresh_state(request)
     try:
         pm = PendingManager(fresh_state, config=request.app.state.kb_config)
@@ -258,10 +262,44 @@ async def api_pending_reject(
         raise HTTPException(status_code=500, detail="pending change not rejected")
     finally:
         fresh_state.close()
+
+
+@router.post("/api/pending/{change_id}/reject")
+async def api_pending_reject(
+    request: Request,
+    change_id: str,
+) -> Any:
+    """Отклоняет pending-запрос через PendingManager.reject_change с проверкой revision."""
+    body = await _form_or_json(request)
+    csrf_token = str(body.get("csrf_token") or "")
+    if not verify_csrf_token(request, csrf_token or None):
+        raise HTTPException(status_code=403, detail="Invalid CSRF token")
+
+    revision_raw = body.get("revision")
+    revision: int | None = None
+    if revision_raw is not None:
+        try:
+            revision = int(revision_raw)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="revision must be an integer")
+
+    await anyio.to_thread.run_sync(_reject_pending_sync, request, change_id, revision)
     return {"status": "rejected", "change_id": change_id}
 
 
 # ------------------------------------------------------------------ feedback
+
+
+def _save_note_feedback_sync(request: Request, note_id: str, score: int, comment: str) -> None:
+    """Синхронная часть сохранения оценки заметки (worker-поток)."""
+    fresh_state = _fresh_state(request)
+    try:
+        note = fresh_state.get_note(note_id)
+        if note is None or note.get("is_private"):
+            raise HTTPException(status_code=404, detail="note not found")
+        fresh_state.add_feedback(note_id=note_id, score=score, comment=comment)
+    finally:
+        fresh_state.close()
 
 
 @router.post("/api/notes/{note_id}/feedback")
@@ -272,6 +310,8 @@ async def api_note_feedback(
     """Сохраняет оценку 1-5 и комментарий в feedback."""
     body = await _form_or_json(request)
     csrf_token = str(body.get("csrf_token") or "")
+    if not verify_csrf_token(request, csrf_token or None):
+        raise HTTPException(status_code=403, detail="Invalid CSRF token")
     score_raw = body.get("score")
     try:
         score = int(score_raw) if score_raw is not None else None
@@ -280,17 +320,8 @@ async def api_note_feedback(
     comment = str(body.get("comment") or "")
     if score is None or not (1 <= score <= 5):
         raise HTTPException(status_code=422, detail="score must be 1..5")
-    if not verify_csrf_token(request, csrf_token or None):
-        raise HTTPException(status_code=403, detail="Invalid CSRF token")
 
-    fresh_state = _fresh_state(request)
-    try:
-        note = fresh_state.get_note(note_id)
-        if note is None or note.get("is_private"):
-            raise HTTPException(status_code=404, detail="note not found")
-        fresh_state.add_feedback(note_id=note_id, score=score, comment=comment)
-    finally:
-        fresh_state.close()
+    await anyio.to_thread.run_sync(_save_note_feedback_sync, request, note_id, score, comment)
     return {"status": "ok", "note_id": note_id, "score": score}
 
 
@@ -409,33 +440,14 @@ def api_insights_unread(
         fresh_state.close()
 
 
-@router.post("/api/insights/{insight_id}/ack")
-async def api_insights_ack(
+def _ack_insight_sync(
     request: Request,
     insight_id: str,
-) -> Any:
-    """Фиксация реакции пользователя на проактивный инсайт (с CSRF-защитой)."""
-    body: dict[str, Any] = {}
-    try:
-        raw_body = await request.json()
-        if isinstance(raw_body, dict):
-            body = raw_body
-    except Exception:  # noqa: BLE001
-        body = {}
-
-    token = str(body.get("csrf_token")) if body.get("csrf_token") else None
-    if not verify_csrf_token(request, token):
-        raise HTTPException(status_code=403, detail="Invalid CSRF token")
-
-    status = str(body.get("status") or "").strip()
-    try:
-        snooze_days = int(body.get("snooze_days") or 7)
-    except (TypeError, ValueError):
-        raise HTTPException(status_code=422, detail="snooze_days must be an integer in 1..365")
-    if not (1 <= snooze_days <= 365):
-        raise HTTPException(status_code=422, detail="snooze_days must be in range 1..365")
-    user_note = str(body.get("user_note")) if body.get("user_note") is not None else None
-
+    status: str,
+    snooze_days: int,
+    user_note: str | None,
+) -> dict[str, Any]:
+    """Синхронная часть фиксации реакции на инсайт (worker-поток)."""
     fresh_state = _fresh_state(request)
     try:
         fresh_state.init_db()
@@ -454,6 +466,31 @@ async def api_insights_ack(
         fresh_state.close()
 
 
+@router.post("/api/insights/{insight_id}/ack")
+async def api_insights_ack(
+    request: Request,
+    insight_id: str,
+) -> Any:
+    """Фиксация реакции пользователя на проактивный инсайт (с CSRF-защитой)."""
+    body = await _form_or_json(request)
+    token = str(body.get("csrf_token")) if body.get("csrf_token") else None
+    if not verify_csrf_token(request, token):
+        raise HTTPException(status_code=403, detail="Invalid CSRF token")
+
+    status = str(body.get("status") or "").strip()
+    try:
+        snooze_days = int(body.get("snooze_days") or 7)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="snooze_days must be an integer in 1..365")
+    if not (1 <= snooze_days <= 365):
+        raise HTTPException(status_code=422, detail="snooze_days must be in range 1..365")
+    user_note = str(body.get("user_note")) if body.get("user_note") is not None else None
+
+    return await anyio.to_thread.run_sync(
+        _ack_insight_sync, request, insight_id, status, snooze_days, user_note
+    )
+
+
 @router.get("/api/insights/settings")
 def api_insights_settings_get(request: Request) -> Any:
     """Текущие настройки проактивных авто-инсайтов."""
@@ -465,23 +502,8 @@ def api_insights_settings_get(request: Request) -> Any:
         fresh_state.close()
 
 
-@router.post("/api/insights/settings")
-async def api_insights_settings_post(
-    request: Request,
-) -> Any:
-    """Обновление настроек проактивных авто-инсайтов (с CSRF-защитой)."""
-    body: dict[str, Any] = {}
-    try:
-        raw_body = await request.json()
-        if isinstance(raw_body, dict):
-            body = raw_body
-    except Exception:  # noqa: BLE001
-        body = {}
-
-    token = str(body.get("csrf_token")) if body.get("csrf_token") else None
-    if not verify_csrf_token(request, token):
-        raise HTTPException(status_code=403, detail="Invalid CSRF token")
-
+def _update_insights_settings_sync(request: Request, body: dict[str, Any]) -> dict[str, Any]:
+    """Синхронная часть обновления настроек инсайтов (worker-поток)."""
     fresh_state = _fresh_state(request)
     try:
         fresh_state.init_db()
@@ -501,3 +523,16 @@ async def api_insights_settings_post(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
     finally:
         fresh_state.close()
+
+
+@router.post("/api/insights/settings")
+async def api_insights_settings_post(
+    request: Request,
+) -> Any:
+    """Обновление настроек проактивных авто-инсайтов (с CSRF-защитой)."""
+    body = await _form_or_json(request)
+    token = str(body.get("csrf_token")) if body.get("csrf_token") else None
+    if not verify_csrf_token(request, token):
+        raise HTTPException(status_code=403, detail="Invalid CSRF token")
+
+    return await anyio.to_thread.run_sync(_update_insights_settings_sync, request, body)

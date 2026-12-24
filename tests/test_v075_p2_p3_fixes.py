@@ -311,3 +311,79 @@ class TestP2EmbeddingsNPlusOneAndHttpReuse:
         assert len(created) == 1
         assert created[0].calls == 2  # type: ignore[attr-defined]
         engine.close()
+
+
+class TestP2WebUISafetyAndAsyncOffload:
+    """P2-4: WebUI — 400 на битый JSON, CSRF до валидации, экранирование, cookie, offload."""
+
+    @staticmethod
+    def _client(config, state):
+        import os
+
+        from fastapi.testclient import TestClient
+
+        from kb_agent.webui.app import create_app
+
+        os.environ.setdefault("KB_WEBUI_ALLOWED_HOSTS", "testserver")
+        app = create_app(config=config, state=state, allowed_hosts=["testserver"])
+        return TestClient(app)
+
+    def test_malformed_json_returns_400(self, config, state) -> None:
+        client = self._client(config, state)
+        r = client.post(
+            "/api/pending/any/approve",
+            content=b"{not-json",
+            headers={"content-type": "application/json"},
+        )
+        assert r.status_code == 400
+
+    def test_feedback_checks_csrf_before_score_validation(self, config, state) -> None:
+        client = self._client(config, state)
+        r = client.post("/api/notes/any/feedback", data={"score": "999"})
+        assert r.status_code == 403
+
+    def test_pending_page_quotes_change_id_in_action(self, config, state) -> None:
+        conn = state.connect()
+        bad_id = "chg'><img src=x onerror=alert(1)>"
+        conn.execute(
+            """
+            INSERT INTO pending_changes
+                (change_id, action, entity_type, entity_id, parameters, status, created_at, revision)
+            VALUES (?, 'append_note', 'note', 'n1', '{}', 'pending', datetime('now'), 0)
+            """,
+            (bad_id,),
+        )
+        conn.commit()
+
+        client = self._client(config, state)
+        r = client.get("/pending")
+        assert r.status_code == 200
+        assert "onerror=alert(1)" not in r.text
+        assert "chg%27%3E%3Cimg" in r.text
+
+    def test_insights_csrf_cookie_uses_lax_and_keeps_token(self, config, state) -> None:
+        client = self._client(config, state)
+        r1 = client.get("/insights")
+        assert r1.status_code == 200
+        set_cookie = r1.headers.get("set-cookie", "")
+        assert "samesite=lax" in set_cookie.lower()
+        assert "samesite=strict" not in set_cookie.lower()
+        token1 = client.cookies.get("csrf_token")
+        assert token1
+        r2 = client.get("/insights")
+        assert r2.status_code == 200
+        assert client.cookies.get("csrf_token") == token1
+
+    def test_async_routes_offload_sync_work_to_thread(self) -> None:
+        import inspect
+
+        from kb_agent.webui import routes_api
+
+        for fn in (
+            routes_api.api_pending_approve,
+            routes_api.api_pending_reject,
+            routes_api.api_note_feedback,
+            routes_api.api_insights_ack,
+            routes_api.api_insights_settings_post,
+        ):
+            assert "to_thread.run_sync" in inspect.getsource(fn)

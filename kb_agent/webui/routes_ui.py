@@ -28,6 +28,16 @@ def _fresh_state(request: Request) -> StateManager:
     return StateManager(Path(db_path))
 
 
+def _csrf_value(request: Request) -> str:
+    """Возвращает существующий CSRF-cookie или генерирует новый токен."""
+    return request.cookies.get("csrf_token") or generate_csrf_token()
+
+
+def _set_csrf_cookie(response: Any, token: str) -> None:
+    """Единая политика CSRF-cookie для всех страниц (samesite=lax)."""
+    response.set_cookie("csrf_token", token, samesite="lax", httponly=False)
+
+
 def _render_page(title: str, body: str, csrf_token: str | None = None) -> str:
     """Базовый HTML-шаблон без внешних зависимостей."""
     return f"""<!DOCTYPE html>
@@ -138,20 +148,21 @@ def note_page(request: Request, note_id: str) -> Any:
     links_html = ""
     if links:
         links_items = "\n".join(
-            f"<li><a href='/notes/{html.escape(str(l.get('target_note_id') or ''))}'>"
+            f"<li><a href='/notes/{html.escape(quote(str(l.get('target_note_id') or ''), safe=''))}'>"
             f"{html.escape(str(l.get('target_note_id') or ''))}</a> "
             f"<span style='color:#666'>({html.escape(str(l.get('link_type') or ''))})</span></li>"
             for l in links
         )
         links_html = f"<h3>Связи</h3><ul>{links_items}</ul>"
 
-    csrf = request.cookies.get("csrf_token") or generate_csrf_token()
+    csrf = _csrf_value(request)
+    note_action = html.escape(quote(note_id, safe=""))
     body = f"""
 <div class="note-content">{rendered}</div>
 {links_html}
 <div class="feedback-widget">
 <h3>Оценка заметки (1-5)</h3>
-<form method="post" action="/api/notes/{html.escape(note_id)}/feedback">
+<form method="post" action="/api/notes/{note_action}/feedback">
 <input type="hidden" name="csrf_token" value="{html.escape(csrf)}">
 <button type="submit" name="score" value="1">1</button>
 <button type="submit" name="score" value="2">2</button>
@@ -164,7 +175,7 @@ def note_page(request: Request, note_id: str) -> Any:
 <p><a href="/">← Назад к списку</a></p>
 """
     resp = HTMLResponse(_render_page(title, body, csrf_token=csrf))
-    resp.set_cookie("csrf_token", csrf, samesite="lax", httponly=False)
+    _set_csrf_cookie(resp, csrf)
     return resp
 
 
@@ -192,7 +203,7 @@ def pending_page(request: Request) -> Any:
     finally:
         state_obj.close()
 
-    csrf = request.cookies.get("csrf_token") or generate_csrf_token()
+    csrf = _csrf_value(request)
     csrf_esc = html.escape(csrf)
     items = "\n".join(
         f"<div class='pending-item'>"
@@ -201,13 +212,13 @@ def pending_page(request: Request) -> Any:
         f"{html.escape(str(r['entity_type']))}:{html.escape(str(r['entity_id']))}"
         f"<br><small>{html.escape(str(r['created_at']))}</small>"
         f"<pre>{html.escape(str(r['diff'] or ''))[:500]}</pre>"
-        f"<form method='post' action='/api/pending/{html.escape(str(r['change_id']))}/approve' "
+        f"<form method='post' action='/api/pending/{html.escape(quote(str(r['change_id']), safe=''))}/approve' "
         f"style='display:inline'>"
         f"<input type='hidden' name='csrf_token' value='{csrf_esc}'>"
         f"<input type='hidden' name='revision' value='{html.escape(str(r['revision'] or 0))}'>"
         f"<button class='approve' type='submit'>Approve</button>"
         f"</form>"
-        f"<form method='post' action='/api/pending/{html.escape(str(r['change_id']))}/reject' "
+        f"<form method='post' action='/api/pending/{html.escape(quote(str(r['change_id']), safe=''))}/reject' "
         f"style='display:inline'>"
         f"<input type='hidden' name='csrf_token' value='{csrf_esc}'>"
         f"<input type='hidden' name='revision' value='{html.escape(str(r['revision'] or 0))}'>"
@@ -222,7 +233,7 @@ def pending_page(request: Request) -> Any:
 <p><a href="/">← Назад к списку</a></p>
 """
     resp = HTMLResponse(_render_page("Pending Confirmations", body, csrf_token=csrf))
-    resp.set_cookie("csrf_token", csrf, samesite="lax", httponly=False)
+    _set_csrf_cookie(resp, csrf)
     return resp
 
 
@@ -236,7 +247,7 @@ def insights_page(request: Request) -> Any:
 
     nonce = secrets.token_urlsafe(16)
     request.state.csp_nonce = nonce
-    csrf_token = generate_csrf_token()
+    csrf_token = _csrf_value(request)
     state_obj = _fresh_state(request)
     try:
         state_obj.init_db()
@@ -296,5 +307,5 @@ document.addEventListener('DOMContentLoaded', function () {{
 </script>
 """
     resp = HTMLResponse(_render_page("Проактивные инсайты", body, csrf_token=csrf_token))
-    resp.set_cookie("csrf_token", csrf_token, httponly=False, samesite="strict")
+    _set_csrf_cookie(resp, csrf_token)
     return resp
