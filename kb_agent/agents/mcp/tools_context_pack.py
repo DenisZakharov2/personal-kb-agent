@@ -257,7 +257,9 @@ def kb_context_pack_handler(_ctx: Any, args: ContextPackInput) -> Any:
                     if target_note is None or int(target_note.get("is_private") or 0) == 1:
                         continue
                 except Exception:
-                    logger.exception("Не удалось проверить приватность связанной заметки %s", target)
+                    logger.exception(
+                        "Не удалось проверить приватность связанной заметки %s", target
+                    )
                     continue
                 if lt == "contradicts" and include_contradictions:
                     contradictions_section.append(

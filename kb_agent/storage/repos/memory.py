@@ -91,9 +91,7 @@ class MemoryRepository:
             self.touch_session(session_id)
         return memory_id
 
-    def update_memory_embedding(
-        self, memory_id: str, embedding_blob: bytes
-    ) -> None:
+    def update_memory_embedding(self, memory_id: str, embedding_blob: bytes) -> None:
         """Обновляет embedding_blob существующей записи памяти на месте (без новой строки)."""
         conn = self.db.connect()
         conn.execute(

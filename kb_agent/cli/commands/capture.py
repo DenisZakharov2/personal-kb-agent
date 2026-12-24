@@ -176,9 +176,7 @@ def _capture_file(state: StateManager, path: Path, topic: list[str]) -> None:
     typer.echo(f"Файл поставлен в очередь на индексацию\nqueue_id: {queue_id}\nфайл: {path}")
 
 
-def _capture_text(
-    state: StateManager, config: AppConfig, text: str, topic: list[str]
-) -> None:
+def _capture_text(state: StateManager, config: AppConfig, text: str, topic: list[str]) -> None:
     """Сохраняет свободный текст как быструю текстовую заметку с .md-файлом в vault.
 
     Заголовок синхронизирован между .md-файлом и записью в SQLite (единая

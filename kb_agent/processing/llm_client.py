@@ -38,7 +38,10 @@ class SummaryData(BaseModel):
     """
 
     title: str = Field(default="Без названия", description="Краткий заголовок заметки")
-    content: str = Field(default="", description="Полный текст заметки в формате обычного текста (без markdown-разметки)")
+    content: str = Field(
+        default="",
+        description="Полный текст заметки в формате обычного текста (без markdown-разметки)",
+    )
     tags: list[str] = Field(default_factory=list, description="Теги (до 10)")
     topic: str = Field(default="Общее", description="Одна из тем профиля пользователя")
     entities: list[str] = Field(

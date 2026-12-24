@@ -38,9 +38,7 @@ EXTENSIONS = {".md", ".py", ".yml", ".yaml"}
 
 # Настоящие mojibake-паттерны (двойное кодирование UTF-8→CP1252), без русских
 # кавычек «» и других обычных символов.
-MOJIBAKE_RE = re.compile(
-    r"ð[\x9f\xad\xb0-\xbf]|þ|ÿ|Ð|Ñ|Â|Ã|\x8c|\x9c|\x8d|\x9d|\xa1|\xbf"
-)
+MOJIBAKE_RE = re.compile(r"ð[\x9f\xad\xb0-\xbf]|þ|ÿ|Ð|Ñ|Â|Ã|\x8c|\x9c|\x8d|\x9d|\xa1|\xbf")
 
 FOREIGN_SCRIPT_RE = re.compile(
     r"[\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F\uA960-\uA97F\uD7B0-\uD7FF"  # хангыль
@@ -94,8 +92,7 @@ def _iter_files() -> list[Path]:
 
 def check_mojibake(text: str, path: Path, line_no: int) -> list[str]:
     return [
-        f"{path}:{line_no}: возможный mojibake: {m.group(0)!r}"
-        for m in MOJIBAKE_RE.finditer(text)
+        f"{path}:{line_no}: возможный mojibake: {m.group(0)!r}" for m in MOJIBAKE_RE.finditer(text)
     ]
 
 
