@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import threading
+import time
 from pathlib import Path
 from types import ModuleType
 
@@ -38,3 +40,24 @@ class TestP2TextHygiene:
 
         dirty = "Используйте `код` и на" + "boarding в тексте"
         assert text_hygiene_script.check_mixed_script(strip(dirty), Path("x.md"), 1)
+
+
+class TestP3CircuitBreakerLock:
+    """P3: счётчики и переключения circuit breaker защищены threading.Lock."""
+
+    def test_concurrent_failures_and_half_open(self, config) -> None:
+        from kb_agent.processing.llm_client import LLMClient
+
+        client = LLMClient(config.model_copy(update={"llm_max_circuit_failures": 5}))
+        threads = [threading.Thread(target=client._record_failure) for _ in range(50)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        assert client.circuit_failures == 50
+        assert client.circuit_open is True
+        client.circuit_opened_at = time.time() - client.circuit_reset_after - 1
+        assert client._circuit_remaining(time.time()) is None
+        assert client.circuit_open is False
+        assert client.circuit_failures == 0

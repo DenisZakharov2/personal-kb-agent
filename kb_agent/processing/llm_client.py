@@ -15,6 +15,7 @@ import json
 import os
 import random
 import re
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -210,6 +211,7 @@ class LLMClient:
         self.circuit_reset_after = float(getattr(config, "llm_circuit_reset_after", 300.0))
         self.circuit_opened_at: float | None = None
         self.circuit_open = False
+        self._circuit_lock = threading.Lock()
         # Ответ последнего вызова complete(): нужна для записи generation_log
         # (токены, задержка, модель) без изменения сигнатуры методов.
         self.last_response: LLMResponse | None = None
@@ -370,23 +372,41 @@ class LLMClient:
 
     def _record_success(self) -> None:
         """Сбрасывает circuit breaker после успешного запроса."""
-        if self.circuit_failures > 0 or self.circuit_open:
-            logger.info("LLM (%s): запрос успешен, circuit breaker сброшен", self.provider)
-        self.circuit_failures = 0
-        self.circuit_open = False
-        self.circuit_opened_at = None
+        with self._circuit_lock:
+            if self.circuit_failures > 0 or self.circuit_open:
+                logger.info("LLM (%s): запрос успешен, circuit breaker сброшен", self.provider)
+            self.circuit_failures = 0
+            self.circuit_open = False
+            self.circuit_opened_at = None
 
     def _record_failure(self) -> None:
         """Инкрементирует счётчик неудач и открывает circuit breaker при превышении лимита."""
-        self.circuit_failures += 1
-        if self.circuit_failures >= self.max_circuit_failures and not self.circuit_open:
-            self.circuit_open = True
-            self.circuit_opened_at = time.time()
-            logger.warning(
-                "LLM (%s): circuit breaker открыт после %s неудач подряд",
-                self.provider,
-                self.circuit_failures,
-            )
+        with self._circuit_lock:
+            self.circuit_failures += 1
+            if self.circuit_failures >= self.max_circuit_failures and not self.circuit_open:
+                self.circuit_open = True
+                self.circuit_opened_at = time.time()
+                logger.warning(
+                    "LLM (%s): circuit breaker открыт после %s неудач подряд",
+                    self.provider,
+                    self.circuit_failures,
+                )
+
+    def _circuit_remaining(self, now: float) -> float | None:
+        """Возвращает остаток блокировки circuit breaker или ``None``, если можно идти."""
+        with self._circuit_lock:
+            if not self.circuit_open:
+                return None
+            opened_at = self.circuit_opened_at or now
+            elapsed = now - opened_at
+            if elapsed >= self.circuit_reset_after:
+                # Half-open: пробуем ещё один запрос, если успеет — сбросим circuit.
+                self.circuit_open = False
+                self.circuit_failures = 0
+                self.circuit_opened_at = None
+                logger.info("LLM (%s): circuit breaker half-open, пробный запрос", self.provider)
+                return None
+            return self.circuit_reset_after - elapsed
 
     def complete(
         self,
@@ -496,28 +516,17 @@ class LLMClient:
             return self.last_response
 
         # Circuit breaker: если открыт, проверяем, не прошло ли время сброса.
-        now = time.time()
-        if self.circuit_open:
-            if (
-                self.circuit_opened_at is not None
-                and now - self.circuit_opened_at >= self.circuit_reset_after
-            ):
-                # Half-open: пробуем ещё один запрос, если успеет — сбросим circuit.
-                self.circuit_open = False
-                self.circuit_failures = 0
-                self.circuit_opened_at = None
-                logger.info("LLM (%s): circuit breaker half-open, пробный запрос", self.provider)
-            else:
-                remaining = self.circuit_reset_after - (now - (self.circuit_opened_at or now))
-                self.last_response = LLMResponse(
-                    text="",
-                    model=model,
-                    prompt_tokens=0,
-                    completion_tokens=0,
-                    latency_ms=0.0,
-                    error=f"LLM circuit breaker открыт (повтор через {remaining:.0f} с)",
-                )
-                return self.last_response
+        remaining = self._circuit_remaining(time.time())
+        if remaining is not None:
+            self.last_response = LLMResponse(
+                text="",
+                model=model,
+                prompt_tokens=0,
+                completion_tokens=0,
+                latency_ms=0.0,
+                error=f"LLM circuit breaker открыт (повтор через {remaining:.0f} с)",
+            )
+            return self.last_response
 
         payload = {
             "model": model,

@@ -31,11 +31,11 @@ kb-agent interview periodic  # ежемесячное обновление це�
 
 ```bash
 kb-agent sources list
-kb-agent sources add telegram https://t.me/s/ragnarokzone
+kb-agent sources add telegram https://t.me/s/example_tg_channel
 kb-agent sources add youtube https://youtube.com/@channel
-kb-agent sources enable tg_ragnarokzone
+kb-agent sources enable tg_example_tg_channel
 kb-agent sources disable yt_channel
-kb-agent sources remove tg_ragnarokzone
+kb-agent sources remove tg_example_tg_channel
 ```
 
 Файл `data/sources.yaml` создаётся автоматически при первом запуске сбора.

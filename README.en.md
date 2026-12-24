@@ -79,8 +79,8 @@ cp .env.example .env
 | Variable | What to specify | Example |
 |----------|----------------|---------|
 | `KB_VAULT_PATH` | Path to your Obsidian vault | `/home/user/Documents/KB` |
-| `KB_TELEGRAM_CHANNELS` | Telegram channels (comma-separated) | `ragnarokzone,paragonzone,rubiconzone` |
-| `KB_YOUTUBE_CHANNELS` | YouTube channels (full URLs) | `https://youtube.com/@amorev,https://youtube.com/@rubiconzone` |
+| `KB_TELEGRAM_CHANNELS` | Telegram channels (comma-separated) | `example_tg_channel` |
+| `KB_YOUTUBE_CHANNELS` | YouTube channels (full URLs) | `https://youtube.com/@example_channel` |
 | `KB_LLM_PROVIDER` | LLM provider | `openai`, `kimi`, `ollama`, `openrouter` |
 | `KB_OPENAI_API_KEY` | Your API key | `sk-...` |
 | `KB_OPENAI_BASE_URL` | Provider API URL | `https://api.openai.com/v1` |
@@ -194,7 +194,7 @@ kb-agent sources add email INBOX
 kb-agent sources add x https://x.com/user/status/1234567890
 
 # Enable/disable source
-kb-agent sources enable tg_ragnarokzone
+kb-agent sources enable tg_example_tg_channel
 kb-agent sources disable yt_staryykanal
 
 # Remove source
