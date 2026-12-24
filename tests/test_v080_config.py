@@ -258,3 +258,51 @@ class TestLlmClientPackage:
             "close",
         ):
             assert hasattr(LLMClient, method)
+
+
+class TestPipelinePackage:
+    """Декомпозиция processing/pipeline.py на пакет (v0.8.0)."""
+
+    def test_package_layout_and_facade_exports(self) -> None:
+        from kb_agent.processing import pipeline
+        from kb_agent.processing.pipeline import (
+            FAILURE_THRESHOLD,
+            Pipeline,
+            base,
+            client,
+            digest,
+            format_run_digest,
+            queue,
+            run_digest,
+            run_pipeline,
+            tg_stats_empty,
+            yt_stats_empty,
+        )
+
+        assert pipeline.Pipeline is Pipeline
+        assert client.Pipeline is Pipeline
+        assert issubclass(Pipeline, queue.PipelineQueueMixin)
+        assert issubclass(Pipeline, digest.PipelineDigestMixin)
+        assert issubclass(Pipeline, base.PipelineBase)
+        assert FAILURE_THRESHOLD == 3
+        assert callable(run_pipeline)
+        assert callable(run_digest)
+        assert callable(format_run_digest)
+        assert tg_stats_empty()["new"] == 0
+        assert yt_stats_empty()["new"] == 0
+        # Patch-совместимость: тесты патчат эти символы на пакете-фасаде.
+        assert callable(pipeline.run_collection)
+        assert callable(pipeline.ensure_prompt_seeded)
+        for method in (
+            "run",
+            "_process_queue",
+            "_write_vault_digest",
+            "_maybe_build_scheduled_digest",
+            "_suggest_merge_pending",
+            "_link_related_notes",
+            "_embed_note",
+            "_load_profile",
+            "_make_note_id",
+            "close",
+        ):
+            assert hasattr(Pipeline, method)
