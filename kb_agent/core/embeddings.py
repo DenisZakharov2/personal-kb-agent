@@ -102,6 +102,7 @@ class EmbeddingEngine:
         self.device = device
         self._model: Any = None
         self._http_client: httpx.Client | None = None
+        self._chunk_index: Any = None  # ChunkVectorIndex, лениво (без тяжёлого импорта)
         self._available = self._check_available()
 
     def _base_url(self) -> str:
@@ -540,101 +541,38 @@ class EmbeddingEngine:
         if result is None:
             return []
 
-        conn = state.db.connect()
-        conditions: list[str] = []
-        params: list[object] = []
-        if not include_private:
-            conditions.append("(COALESCE(n.is_private, 0) = 0)")
-        conditions.append("(COALESCE(n.is_archived, 0) = 0)")
-        where_clause = "WHERE " + " AND ".join(conditions)
+        from kb_agent.core.vector_index import ChunkVectorIndex
 
-        # Читаем все чанки с эмбеддингами (фильтр по приватности/архиву через notes)
-        chunk_rows = conn.execute(
-            f"""
-            SELECT c.chunk_id, c.note_id, c.chunk_index, c.text, c.char_start, c.char_end,
-                   c.embedding_blob, c.model, c.dimension
-            FROM note_chunks c
-            JOIN notes n ON n.note_id = c.note_id
-            {where_clause}
-            """,
-            params,
-        ).fetchall()
-
-        if not chunk_rows:
-            return []
-
-        from kb_agent.utils.vector_math import cosine_scores_matrix
-
-        vectors: list[bytes] = []
-        chunk_infos: list[dict] = []
-        for row in chunk_rows:
-            blob = row["embedding_blob"]
-            if blob is None:
-                continue
-            vectors.append(bytes(blob))
-            chunk_infos.append(
-                {
-                    "chunk_id": row["chunk_id"],
-                    "note_id": row["note_id"],
-                    "chunk_index": row["chunk_index"],
-                    "text": row["text"],
-                    "char_start": row["char_start"],
-                    "char_end": row["char_end"],
-                    "model": row["model"],
-                }
-            )
-
-        if not vectors:
+        if self._chunk_index is None:
+            self._chunk_index = ChunkVectorIndex()
+        snapshot = self._chunk_index.get_snapshot(state)
+        if snapshot.total_chunks == 0:
             return []
 
         # Размерность берём из эмбеддинга запроса (не max по хранимым блобам),
         # чтобы не падать на смешанных размерностях (384 vs 768).
         dim = len(result.embedding)
-        # Фильтруем блобы чанков с несовпадающей размерностью.
-        valid_vectors: list[bytes] = []
-        valid_infos: list[dict] = []
-        skipped_chunks = 0
-        for info, blob in zip(chunk_infos, vectors):
-            if len(blob) != dim * 4:
-                skipped_chunks += 1
-                logger.warning(
-                    "Пропущен чанк %s с размерностью %s, ожидается %s",
-                    info["chunk_id"],
-                    len(blob) // 4,
-                    dim,
-                )
-                continue
-            valid_vectors.append(blob)
-            valid_infos.append(info)
-
-        if not valid_vectors:
-            if skipped_chunks:
-                logger.warning(
-                    "Все %d чанков пропущены из-за несовпадения размерности", skipped_chunks
-                )
-            return []
-
-        scores = cosine_scores_matrix(valid_vectors, result.embedding, dim)
-
-        # Собираем scored чанки
-        scored_chunks: list[tuple[float, dict]] = []
-        for info, sim in zip(valid_infos, scores):
-            if sim >= min_similarity:
-                scored_chunks.append((sim, info))
-
+        scored_chunks = snapshot.search(
+            result.embedding,
+            top_k=limit * 4,
+            min_similarity=min_similarity,
+            include_private=include_private,
+        )
+        if not scored_chunks and dim not in snapshot.buckets:
+            logger.debug(
+                "Чанки размерности %d не найдены (всего чанков: %d)",
+                dim,
+                snapshot.total_chunks,
+            )
         if not scored_chunks:
             return []
 
-        scored_chunks.sort(key=lambda x: x[0], reverse=True)
-        top_chunks = scored_chunks[: limit * 4]
-
         # Агрегация по note_id
-        note_best: dict[str, list[tuple[float, dict]]] = {}
-        for sim, info in top_chunks:
-            nid = info["note_id"]
-            note_best.setdefault(nid, []).append((sim, info))
+        note_best: dict[str, list[tuple[float, Any]]] = {}
+        for sim, entry in scored_chunks:
+            note_best.setdefault(entry.note_id, []).append((sim, entry))
 
-        note_scores: list[tuple[float, str, dict]] = []
+        note_scores: list[tuple[float, str, Any]] = []
         for nid, chunks in note_best.items():
             chunks.sort(key=lambda x: x[0], reverse=True)
             max_sim = chunks[0][0]
@@ -652,6 +590,7 @@ class EmbeddingEngine:
         note_ids = [nid for _sim, nid, _chunk in top_notes]
         notes_by_id: dict[str, Any] = {}
         if note_ids:
+            conn = state.db.connect()
             placeholders = ",".join("?" for _ in note_ids)
             note_rows = conn.execute(
                 f"""
@@ -679,11 +618,11 @@ class EmbeddingEngine:
                     "source_id": note_row["source_id"],
                     "canonical_url": note_row["canonical_url"],
                     "file_path": note_row["file_path"],
-                    "model": best_chunk.get("model", ""),
+                    "model": best_chunk.model,
                     "key_claims": note_row["key_claims"],
                     "confidence": note_row["confidence"],
-                    "best_chunk_text": best_chunk["text"],
-                    "best_chunk_index": best_chunk["chunk_index"],
+                    "best_chunk_text": best_chunk.text,
+                    "best_chunk_index": best_chunk.chunk_index,
                 }
             )
         for item in top:

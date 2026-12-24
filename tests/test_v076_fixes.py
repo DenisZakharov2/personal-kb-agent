@@ -263,3 +263,108 @@ class TestUnifiedErrorContract:
         assert data["retryable"] is False
         assert data["hint"]
         assert data["error"] == data["message"]
+
+
+def _add_chunk(state, note_id: str, vector: list[float], *, text: str = "") -> None:
+    from kb_agent.utils.vector_math import pack_vector
+
+    dim = len(vector)
+    state.index_note(
+        note_id=note_id,
+        title=f"Заметка {note_id}",
+        tags="",
+        topic="Общее",
+        content=text or f"контент {note_id}",
+    )
+    state.save_note_chunks(
+        note_id,
+        [(0, text or f"чанк {note_id}", pack_vector(vector), "m", dim, 0, 10)],
+    )
+
+
+def _chunk_engine(config, vector: list[float]):
+    from unittest.mock import MagicMock
+
+    from kb_agent.core.embeddings import EmbeddingEngine, EmbeddingResult
+
+    engine = EmbeddingEngine(config=config)
+    engine.embed = MagicMock(  # type: ignore[method-assign]
+        return_value=EmbeddingResult(text="q", embedding=vector, model="m", dimension=len(vector))
+    )
+    return engine
+
+
+class TestChunkVectorIndex:
+    """In-memory векторный индекс semantic_search_chunks (v0.7.6)."""
+
+    def test_snapshot_reused_without_repeated_full_scan(self, config, state) -> None:
+        _add_chunk(state, "n1", [1.0, 0.0])
+        _add_chunk(state, "n2", [0.0, 1.0])
+        engine = _chunk_engine(config, [1.0, 0.0])
+
+        conn = state.connect()
+        captured: list[str] = []
+        conn.set_trace_callback(captured.append)
+        try:
+            first = engine.semantic_search_chunks(state, "q", limit=2, min_similarity=0.0)
+            second = engine.semantic_search_chunks(state, "q", limit=2, min_similarity=0.0)
+        finally:
+            conn.set_trace_callback(None)
+
+        assert [item["note_id"] for item in first] == ["n1", "n2"]
+        assert [item["note_id"] for item in second] == ["n1", "n2"]
+        chunk_scans = [sql for sql in captured if "FROM note_chunks" in sql]
+        assert len(chunk_scans) == 1
+
+    def test_invalidated_after_new_chunks_written(self, config, state) -> None:
+        _add_chunk(state, "n1", [1.0, 0.0])
+        engine = _chunk_engine(config, [1.0, 0.0])
+        first = engine.semantic_search_chunks(state, "q", limit=5, min_similarity=0.0)
+        assert [item["note_id"] for item in first] == ["n1"]
+
+        _add_chunk(state, "n2", [1.0, 0.0])
+        second = engine.semantic_search_chunks(state, "q", limit=5, min_similarity=0.0)
+        assert {item["note_id"] for item in second} == {"n1", "n2"}
+
+    def test_privacy_change_invalidates_snapshot(self, config, state) -> None:
+        _add_chunk(state, "pub", [1.0, 0.0])
+        engine = _chunk_engine(config, [1.0, 0.0])
+        first = engine.semantic_search_chunks(
+            state, "q", limit=5, min_similarity=0.0, include_private=False
+        )
+        assert [item["note_id"] for item in first] == ["pub"]
+
+        conn = state.connect()
+        conn.execute("UPDATE notes SET is_private = 1 WHERE note_id = 'pub'")
+        conn.commit()
+        second = engine.semantic_search_chunks(
+            state, "q", limit=5, min_similarity=0.0, include_private=False
+        )
+        assert second == []
+        # При include_private=True приватная заметка по-прежнему доступна.
+        third = engine.semantic_search_chunks(
+            state, "q", limit=5, min_similarity=0.0, include_private=True
+        )
+        assert [item["note_id"] for item in third] == ["pub"]
+
+    def test_mixed_dimensions_are_filtered_by_query_dimension(self, config, state) -> None:
+        _add_chunk(state, "n2", [1.0, 0.0])
+        _add_chunk(state, "n3", [1.0, 0.0, 0.0])
+
+        engine2 = _chunk_engine(config, [1.0, 0.0])
+        result2 = engine2.semantic_search_chunks(state, "q", limit=5, min_similarity=0.0)
+        assert [item["note_id"] for item in result2] == ["n2"]
+
+        engine3 = _chunk_engine(config, [1.0, 0.0, 0.0])
+        result3 = engine3.semantic_search_chunks(state, "q", limit=5, min_similarity=0.0)
+        assert [item["note_id"] for item in result3] == ["n3"]
+
+    def test_fallback_without_numpy(self, config, state, monkeypatch) -> None:
+        import kb_agent.core.vector_index as vi_mod
+
+        _add_chunk(state, "n1", [1.0, 0.0])
+        _add_chunk(state, "n2", [0.0, 1.0])
+        monkeypatch.setattr(vi_mod, "_HAS_NUMPY", False)
+        engine = _chunk_engine(config, [1.0, 0.0])
+        results = engine.semantic_search_chunks(state, "q", limit=2, min_similarity=0.0)
+        assert [item["note_id"] for item in results] == ["n1", "n2"]
