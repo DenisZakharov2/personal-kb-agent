@@ -190,7 +190,6 @@ def build_digest(
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ],
-        model=config.openai_model,
         temperature=config.openai_temperature,
         max_tokens=config.openai_max_tokens,
     )
@@ -243,7 +242,6 @@ def _moc_text(
             {"role": "system", "content": MOC_SYSTEM_PROMPT},
             {"role": "user", "content": user_prompt},
         ],
-        model=config.openai_model,
         temperature=config.openai_temperature,
         max_tokens=config.openai_max_tokens,
     )
