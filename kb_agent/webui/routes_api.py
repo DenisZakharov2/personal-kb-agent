@@ -162,12 +162,14 @@ async def api_pending_approve(
 ) -> Any:
     """Подтверждает pending-запрос через PendingManager.confirm_change.
 
-    Использует клиентскую ``revision`` (оптимистичная блокировку): если не
+    Использует клиентскую ``revision`` (оптимистичная блокировка): если не
     передана — HTTP 400. При несовпадении ревизии ``confirm_change`` вернёт
     False → HTTP 409 Conflict (запись в БД не меняется).
     """
     body = await _form_or_json(request)
     csrf_token = str(body.get("csrf_token") or "")
+    if not verify_csrf_token(request, csrf_token or None):
+        raise HTTPException(status_code=403, detail="Invalid CSRF token")
     revision = body.get("revision")
     if revision is None:
         raise HTTPException(status_code=400, detail="revision is required")
@@ -175,8 +177,6 @@ async def api_pending_approve(
         revision = int(revision)
     except (TypeError, ValueError):
         raise HTTPException(status_code=422, detail="revision must be an integer")
-    if not verify_csrf_token(request, csrf_token or None):
-        raise HTTPException(status_code=403, detail="Invalid CSRF token")
 
     fresh_state = _fresh_state(request)
     try:
@@ -215,11 +215,19 @@ async def api_pending_reject(
     request: Request,
     change_id: str,
 ) -> Any:
-    """Отклоняет pending-запрос через PendingManager.reject_change."""
+    """Отклоняет pending-запрос через PendingManager.reject_change с проверкой revision."""
     body = await _form_or_json(request)
     csrf_token = str(body.get("csrf_token") or "")
     if not verify_csrf_token(request, csrf_token or None):
         raise HTTPException(status_code=403, detail="Invalid CSRF token")
+
+    revision_raw = body.get("revision")
+    revision: int | None = None
+    if revision_raw is not None:
+        try:
+            revision = int(revision_raw)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="revision must be an integer")
 
     fresh_state = _fresh_state(request)
     try:
@@ -237,7 +245,12 @@ async def api_pending_reject(
         if row["status"] != "pending":
             raise HTTPException(status_code=400, detail="pending change already processed")
 
-        pm.reject_change(change_id)
+        rejected = pm.reject_change(change_id, revision=revision)
+        if not rejected:
+            raise HTTPException(
+                status_code=409,
+                detail="conflict: revision mismatch — pending change was already modified",
+            )
     except HTTPException:
         raise
     except Exception:  # pragma: no cover - защита от неожиданных ошибок
@@ -400,7 +413,6 @@ def api_insights_unread(
 async def api_insights_ack(
     request: Request,
     insight_id: str,
-    csrf_token: str | None = None,
 ) -> Any:
     """Фиксация реакции пользователя на проактивный инсайт (с CSRF-защитой)."""
     body: dict[str, Any] = {}
@@ -411,7 +423,7 @@ async def api_insights_ack(
     except Exception:  # noqa: BLE001
         body = {}
 
-    token = csrf_token or (str(body.get("csrf_token")) if body.get("csrf_token") else None)
+    token = str(body.get("csrf_token")) if body.get("csrf_token") else None
     if not verify_csrf_token(request, token):
         raise HTTPException(status_code=403, detail="Invalid CSRF token")
 
@@ -456,7 +468,6 @@ def api_insights_settings_get(request: Request) -> Any:
 @router.post("/api/insights/settings")
 async def api_insights_settings_post(
     request: Request,
-    csrf_token: str | None = None,
 ) -> Any:
     """Обновление настроек проактивных авто-инсайтов (с CSRF-защитой)."""
     body: dict[str, Any] = {}
@@ -467,7 +478,7 @@ async def api_insights_settings_post(
     except Exception:  # noqa: BLE001
         body = {}
 
-    token = csrf_token or (str(body.get("csrf_token")) if body.get("csrf_token") else None)
+    token = str(body.get("csrf_token")) if body.get("csrf_token") else None
     if not verify_csrf_token(request, token):
         raise HTTPException(status_code=403, detail="Invalid CSRF token")
 

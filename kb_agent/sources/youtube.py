@@ -189,12 +189,18 @@ def _download_subs(
     lang_file = tmp.glob(f"{video_id}.{lang}.json3")
     lang_candidates = list(lang_file)
     if not lang_candidates:
-        # Пробуем любой json3 файл для этого видео
-        any_candidates = list(tmp.glob(f"{video_id}.*.json3"))
+        # Пробуем любой json3 файл для этого видео с явным логированием fallback-языка
+        any_candidates = sorted(tmp.glob(f"{video_id}.*.json3"))
         if not any_candidates:
             logger.warning("  %s | %s субтитры не найдены (%s)", video_id, kind, lang)
             return None
         raw_path = any_candidates[0]
+        logger.warning(
+            "  %s | запрошенный язык субтитров (%s) не найден, используется fallback: %s",
+            video_id,
+            lang,
+            raw_path.name,
+        )
     else:
         raw_path = lang_candidates[0]
 

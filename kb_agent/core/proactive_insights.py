@@ -926,7 +926,6 @@ class ProactiveInsightEngine:
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_payload},
             ],
-            model=self.config.openai_model,
             temperature=0.2,
             max_tokens=800,
         )

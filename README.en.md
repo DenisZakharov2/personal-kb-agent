@@ -47,9 +47,9 @@ Every day you receive a stream of useful information from Telegram channels, You
 
 | Benefit | How It Works |
 |---------|--------------|
-| **Search & cited QA (Read-only)** | 13 tools: FTS5/semantic/hybrid search (`kb_search`, `kb_semantic_search`, `kb_hybrid_search`), `kb_get_note`, `kb_ask_with_sources`, knowledge graph (`kb_get_entity`, `kb_graph_neighbors`), `kb_get_insights`, `kb_recall`, `kb_metrics`, sources & proposals |
-| **Memory, graph & generation (Direct Write)** | 7 rate-limited tools: long-term memory (`kb_remember`, `kb_forget`, `kb_summarize_session`), contradiction detection (`kb_detect_contradictions`), digest/MOC/graph export (`kb_digest`, `kb_moc`, `kb_export_graph`) |
-| **Human-confirmed writes (Pending Write)** | 7 tools (`kb_add_source`, `kb_remove_source`, `kb_enable_source`, `kb_update_profile`, `kb_revert_prompt`, `kb_reject_proposal`, `kb_propose_merge`) create a pending request applied only after explicit confirmation via `kb-agent confirm <id>` |
+| **Search & cited QA (Read-only)** | 15 tools: FTS5/semantic/hybrid search (`kb_search`, `kb_semantic_search`, `kb_hybrid_search`), `kb_get_note`, `kb_ask_with_sources`, knowledge graph (`kb_get_entity`, `kb_graph_neighbors`), `kb_get_insights`, `kb_pull_proactive_insights`, `kb_recall`, `kb_context_pack`, `kb_metrics`, sources & proposals (`kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`) |
+| **Memory, graph & generation (Direct Write)** | 13 rate-limited tools: long-term memory (`kb_remember`, `kb_forget`, `kb_summarize_session`), contradiction detection (`kb_detect_contradictions`), digest/MOC/graph export (`kb_digest`, `kb_moc`, `kb_export_graph`), proactive insights (`kb_configure_proactive_insights`, `kb_ack_insight`), project context (`kb_upsert_project_context`), notes (`kb_draft_note`, `kb_ingest_url`, `kb_link_notes`) |
+| **Human-confirmed writes (Pending Write)** | 8 tools (`kb_add_source`, `kb_remove_source`, `kb_enable_source`, `kb_update_profile`, `kb_revert_prompt`, `kb_reject_proposal`, `kb_propose_merge`, `kb_append_to_note`) create a pending request applied only after explicit confirmation via `kb-agent confirm <id>` |
 
 ---
 

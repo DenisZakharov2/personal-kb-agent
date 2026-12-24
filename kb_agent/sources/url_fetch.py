@@ -74,7 +74,9 @@ def fetch_and_extract_url(url: str) -> dict:
                 "(Контент не извлечён автоматически — требуется ручная обработка.)"
             )
             title = url
-    except (UnsafeURLError, Exception) as exc:
+    except UnsafeURLError:
+        raise
+    except Exception as exc:
         logger.debug("Не удалось извлечь контент для %s: %s", url, exc)
         raise RuntimeError(f"Ошибка извлечения контента для {url}: {exc}") from exc
 

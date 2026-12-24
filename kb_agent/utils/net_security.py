@@ -42,8 +42,8 @@ def _is_public_ip(ip_str: str) -> bool:
     )
 
 
-def validate_public_url(url: str, *, resolve_dns: bool = True) -> str:
-    """Проверяет, что URL использует http/https и не указывает на локальный/приватный адрес."""
+def _validate_and_resolve_url(url: str, *, resolve_dns: bool = True) -> tuple[str, list[str]]:
+    """Проверяет URL на SSRF и возвращает ``(cleaned_url, validated_ips)``."""
     cleaned = (url or "").strip()
     parsed = urlparse(cleaned)
     if parsed.scheme not in ("http", "https"):
@@ -55,15 +55,21 @@ def validate_public_url(url: str, *, resolve_dns: bool = True) -> str:
         raise UnsafeURLError(f"Локальный хост запрещён: {host}")
 
     # Если хост — литеральный IP, проверяем сразу без DNS.
+    # Важно: UnsafeURLError наследуется от ValueError, поэтому проверку выносим
+    # за пределы try/except ValueError, иначе непубличные IP проглатываются.
+    literal_ip: ipaddress.IPv4Address | ipaddress.IPv6Address | None = None
     try:
+        literal_ip = ipaddress.ip_address(host)
+    except ValueError:
+        literal_ip = None
+
+    if literal_ip is not None:
         if not _is_public_ip(host):
             raise UnsafeURLError(f"Запрещённый непубличный IP-адрес: {host}")
-        return cleaned
-    except ValueError:
-        pass
+        return cleaned, [str(literal_ip)]
 
     if not resolve_dns:
-        return cleaned
+        return cleaned, []
 
     try:
         infos = socket.getaddrinfo(
@@ -75,11 +81,57 @@ def validate_public_url(url: str, *, resolve_dns: bool = True) -> str:
     if not infos:
         raise UnsafeURLError(f"DNS не вернул адресов для {host}")
 
+    validated_ips: list[str] = []
     for info in infos:
         ip_str = str(info[4][0])
         if not _is_public_ip(ip_str):
             raise UnsafeURLError(f"Хост {host} разрешается в непубличный IP {ip_str}")
+        if ip_str not in validated_ips:
+            validated_ips.append(ip_str)
+    return cleaned, validated_ips
+
+
+def validate_public_url(url: str, *, resolve_dns: bool = True) -> str:
+    """Проверяет, что URL использует http/https и не указывает на локальный/приватный адрес."""
+    cleaned, _ips = _validate_and_resolve_url(url, resolve_dns=resolve_dns)
     return cleaned
+
+
+def _build_pinned_request(
+    client: httpx.Client,
+    url: str,
+    validated_ips: list[str],
+    *,
+    pin_ip: bool,
+) -> httpx.Request:
+    """Строит GET-запрос, фиксируя проверенный IP против DNS rebinding (TOCTOU)."""
+    if not pin_ip or not validated_ips:
+        return client.build_request("GET", url)
+
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").strip()
+    pinned_ip = validated_ips[0]
+    try:
+        ipaddress.ip_address(host)
+        return client.build_request("GET", url)
+    except ValueError:
+        pass
+
+    ip_netloc = f"[{pinned_ip}]" if ":" in pinned_ip else pinned_ip
+    if parsed.port is not None:
+        ip_netloc = f"{ip_netloc}:{parsed.port}"
+    pinned_url = parsed._replace(netloc=ip_netloc).geturl()
+
+    req_headers = {"Host": parsed.netloc}
+    extensions: dict[str, object] = {}
+    if parsed.scheme == "https":
+        extensions["sni_hostname"] = host.encode("ascii")
+    return client.build_request(
+        "GET",
+        pinned_url,
+        headers=req_headers,
+        extensions=extensions or None,
+    )
 
 
 def safe_fetch_bytes(
@@ -98,22 +150,32 @@ def safe_fetch_bytes(
     и литеральных приватных/loopback IP сохраняются.
     """
     resolve_dns = transport is None
-    current_url = validate_public_url(url, resolve_dns=resolve_dns)
+    current_url, validated_ips = _validate_and_resolve_url(url, resolve_dns=resolve_dns)
 
     with httpx.Client(
         transport=transport,
         timeout=timeout,
         follow_redirects=False,
         headers=headers,
+        trust_env=False,
     ) as client:
         for _ in range(max_redirects + 1):
-            with client.stream("GET", current_url) as response:
+            request = _build_pinned_request(
+                client,
+                current_url,
+                validated_ips,
+                pin_ip=resolve_dns,
+            )
+            response = client.send(request, stream=True)
+            try:
                 if response.status_code in (301, 302, 303, 307, 308):
                     location = response.headers.get("location")
                     if not location:
                         response.raise_for_status()
                     next_url = urljoin(current_url, location)
-                    current_url = validate_public_url(next_url, resolve_dns=resolve_dns)
+                    current_url, validated_ips = _validate_and_resolve_url(
+                        next_url, resolve_dns=resolve_dns
+                    )
                     continue
 
                 response.raise_for_status()
@@ -126,7 +188,10 @@ def safe_fetch_bytes(
                             f"Превышен лимит размера ответа ({max_bytes} байт) для {current_url}"
                         )
                     chunks.append(chunk)
-                return b"".join(chunks), str(response.url), response.encoding
+                final_url = current_url if resolve_dns else str(response.url)
+                return b"".join(chunks), final_url, response.encoding
+            finally:
+                response.close()
 
     raise UnsafeURLError(f"Превышено максимальное число редиректов ({max_redirects}) для {url}")
 

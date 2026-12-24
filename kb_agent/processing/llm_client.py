@@ -450,30 +450,50 @@ class LLMClient:
             return self.last_response
 
         # LLM-as-judge (опционально): сообщения, помеченные сканером, второй
-        # проверкой отдаём LLM-судье; BLOCK — запрос не выполняется.
-        if self.llm_judge_enabled and not self._in_judge_call:
-            try:
+        # проверкой отдаём LLM-судье; BLOCK или сбой сканера (fail-closed) —
+        # запрос не выполняется. В judge передаём уже отредактированный текст.
+        judge_active = self.llm_judge_enabled and not self._in_judge_call
+        suspicious: list[str] = []
+        try:
+            prepared_messages = self._prepare_messages(messages)
+            if judge_active:
                 from kb_agent.utils.prompt_security import prompt_scanner
 
-                suspicious = [
-                    str(message.get("content") or "")
-                    for message in messages
-                    if (message.get("role") or "").strip().lower() != "system"
-                    and not prompt_scanner.scan(str(message.get("content") or ""))[0]
-                ]
-            except Exception:  # noqa: BLE001
-                suspicious = []
-            if suspicious and not self._llm_judge_allows("\n\n".join(suspicious)):
-                logger.warning("LLM-judge заблокировал запрос с признаками prompt injection")
-                self.last_response = LLMResponse(
-                    text="",
-                    model=model,
-                    prompt_tokens=0,
-                    completion_tokens=0,
-                    latency_ms=0.0,
-                    error="LLM-judge заблокировал запрос с признаками prompt injection",
-                )
-                return self.last_response
+                for index, message in enumerate(messages):
+                    if (message.get("role") or "").strip().lower() == "system":
+                        continue
+                    raw_content = str(message.get("content") or "")
+                    if prompt_scanner.scan(raw_content)[0]:
+                        continue
+                    # В judge передаём уже отредактированный (redacted) текст,
+                    # но детектируем подозрительные сообщения по исходным данным.
+                    prepared_content = str(prepared_messages[index].get("content") or "")
+                    suspicious.append(prepared_content)
+        except Exception as exc:
+            if not judge_active:
+                raise
+            logger.error("Ошибка prompt_scanner при включённом LLM-judge (fail-closed): %s", exc)
+            self.last_response = LLMResponse(
+                text="",
+                model=model,
+                prompt_tokens=0,
+                completion_tokens=0,
+                latency_ms=0.0,
+                error="Ошибка проверки безопасности prompt_scanner (fail-closed)",
+            )
+            return self.last_response
+
+        if judge_active and suspicious and not self._llm_judge_allows("\n\n".join(suspicious)):
+            logger.warning("LLM-judge заблокировал запрос с признаками prompt injection")
+            self.last_response = LLMResponse(
+                text="",
+                model=model,
+                prompt_tokens=0,
+                completion_tokens=0,
+                latency_ms=0.0,
+                error="LLM-judge заблокировал запрос с признаками prompt injection",
+            )
+            return self.last_response
 
         # Circuit breaker: если открыт, проверяем, не прошло ли время сброса.
         now = time.time()
@@ -501,7 +521,7 @@ class LLMClient:
 
         payload = {
             "model": model,
-            "messages": self._prepare_messages(messages),
+            "messages": prepared_messages,
             "temperature": temperature,
             "max_tokens": max_tokens,
         }

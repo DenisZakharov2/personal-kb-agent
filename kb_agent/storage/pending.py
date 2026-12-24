@@ -290,17 +290,33 @@ class PendingManager:
             logger.exception("Ошибка подтверждения pending-запроса %s", change_id)
             raise
 
-    def reject_change(self, change_id: str, reason: str | None = None) -> bool:
-        """Отклоняет pending-запрос со статусом rejected и записью причины."""
+    def reject_change(
+        self,
+        change_id: str,
+        reason: str | None = None,
+        *,
+        revision: int | None = None,
+    ) -> bool:
+        """Отклоняет pending-запрос со статусом rejected (с опциональной проверкой revision)."""
         conn = self.state.connect()
-        cur = conn.execute(
-            """
-            UPDATE pending_changes
-            SET status = 'rejected', reject_reason = ?, revision = revision + 1
-            WHERE change_id = ? AND status = 'pending'
-            """,
-            (reason, change_id),
-        )
+        if revision is None:
+            cur = conn.execute(
+                """
+                UPDATE pending_changes
+                SET status = 'rejected', reject_reason = ?, revision = revision + 1
+                WHERE change_id = ? AND status = 'pending'
+                """,
+                (reason, change_id),
+            )
+        else:
+            cur = conn.execute(
+                """
+                UPDATE pending_changes
+                SET status = 'rejected', reject_reason = ?, revision = revision + 1
+                WHERE change_id = ? AND status = 'pending' AND revision = ?
+                """,
+                (reason, change_id, revision),
+            )
         conn.commit()
         if cur.rowcount > 0:
             logger.info("Pending-запрос %s отклонён (причина: %s)", change_id, reason)

@@ -4,9 +4,9 @@
 MCP-сервер `kb-agent`, а при изменении кода соблюдайте инварианты из `AGENTS.md`.
 
 ## Доступные инструменты (через MCP)
-- **Read-only:** `kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`, `kb_recall`, `kb_semantic_search`, `kb_hybrid_search`, `kb_ask_with_sources`, `kb_get_entity`, `kb_graph_neighbors`, `kb_metrics`
-- **Прямая запись в память / генерация в vault:** `kb_remember`, `kb_forget`, `kb_summarize_session`, `kb_detect_contradictions`, `kb_digest`, `kb_moc`, `kb_export_graph`
-- **Pending-запись (только после `kb-agent confirm <change_id>`):** `kb_add_source`, `kb_remove_source`, `kb_enable_source`, `kb_update_profile`, `kb_revert_prompt`, `kb_reject_proposal`, `kb_propose_merge`
+- **Read-only:** `kb_search`, `kb_get_note`, `kb_get_insights`, `kb_sources_status`, `kb_list_proposals`, `kb_get_proposal`, `kb_recall`, `kb_context_pack`, `kb_semantic_search`, `kb_hybrid_search`, `kb_ask_with_sources`, `kb_get_entity`, `kb_graph_neighbors`, `kb_metrics`, `kb_pull_proactive_insights`
+- **Прямая запись в память / генерация в vault:** `kb_remember`, `kb_forget`, `kb_summarize_session`, `kb_detect_contradictions`, `kb_digest`, `kb_moc`, `kb_export_graph`, `kb_configure_proactive_insights`, `kb_ack_insight`, `kb_upsert_project_context`, `kb_draft_note`, `kb_ingest_url`, `kb_link_notes`
+- **Pending-запись (только после `kb-agent confirm <change_id>`):** `kb_add_source`, `kb_remove_source`, `kb_enable_source`, `kb_update_profile`, `kb_revert_prompt`, `kb_reject_proposal`, `kb_propose_merge`, `kb_append_to_note`
 
 ## Как запустить MCP-сервер
 ```bash
@@ -20,7 +20,7 @@ kb-agent mcp-serve
 - `kb-agent update check` — поиск дублей
 - `kb-agent interview init` — вводное интервью
 - `kb-agent process run` — запуск конвейера наполнения
-- `kb-agent webui` — опциональный локальный read-only веб-интерфейс (`127.0.0.1`)
+- `kb-agent webui` — опциональный локальный интерактивный веб-интерфейс с CSRF-защитой (`127.0.0.1`)
 
 ## Расположение файлов
 - Конфиг источников: `data/sources.yaml` (шаблон — `config/sources.example.yaml`)
@@ -32,4 +32,4 @@ kb-agent mcp-serve
 ## Ограничения
 - Изменение источников, профиля, промптов, отклонение предложений и слияние заметок применяются только после подтверждения человеком через `kb-agent confirm <change_id>`
 - Приватные заметки и источники исключены из MCP-ответов по умолчанию
-- Опциональный Web UI работает в режиме read-only; при привязке к не-loopback адресу требуется `KB_WEBUI_TOKEN`
+- Опциональный Web UI содержит CSRF-защищённые POST-действия; при привязке к не-loopback адресу требуется `KB_WEBUI_TOKEN`

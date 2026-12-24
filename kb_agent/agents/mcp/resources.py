@@ -157,9 +157,11 @@ async def list_resource_templates() -> list[ResourceTemplate]:
 
 
 async def read_resource(uri: Any) -> str:
-    """Читает ресурс по URI (без блокировки asyncio event loop)."""
+    """Читает ресурс по URI через выделенный однопоточный executor SQLite."""
     uri_str = str(uri)
-    return await asyncio.get_running_loop().run_in_executor(None, _read_resource_sync, uri_str)
+    return await asyncio.get_running_loop().run_in_executor(
+        _runtime.get_executor(), _read_resource_sync, uri_str
+    )
 
 
 def _read_resource_sync(uri_str: str) -> str:
