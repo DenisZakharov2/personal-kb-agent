@@ -32,20 +32,20 @@ logger = setup_logger("kb_agent.core.runtime_services")
 def _llm_key(config: AppConfig) -> tuple[object, ...]:
     """Отпечаток настроек, влияющих на поведение ``LLMClient``."""
     return (
-        config.llm_provider,
-        config.openai_api_key,
-        config.openai_base_url,
-        config.openai_model,
-        config.openai_temperature,
-        config.openai_max_tokens,
-        float(getattr(config, "llm_timeout", 60.0)),
-        int(getattr(config, "llm_max_retries", 2)),
+        config.llm.provider,
+        config.llm.api_key,
+        config.llm.base_url,
+        config.llm.model,
+        config.llm.temperature,
+        config.llm.max_tokens,
+        float(config.llm.timeout),
+        int(config.llm.max_retries),
         int(getattr(config, "llm_max_circuit_failures", 5)),
         float(getattr(config, "llm_circuit_reset_after", 300.0)),
-        bool(getattr(config, "llm_judge_enabled", False)),
-        bool(getattr(config, "local_processing_mode", False)),
-        config.redact_fields,
-        config.redact_sources,
+        bool(config.privacy.llm_judge_enabled),
+        bool(config.privacy.local_processing_mode),
+        config.privacy.redact_fields,
+        config.privacy.redact_sources,
         os.environ.get("KB_DISABLE_AUTO_OLLAMA", ""),
     )
 
@@ -61,19 +61,19 @@ def _embedding_key(
         provider,
         model_name,
         device,
-        config.embedding_provider,
-        config.embedding_model,
-        config.embedding_base_url,
-        config.embedding_api_key,
-        config.openai_base_url,
-        config.openai_api_key,
-        bool(getattr(config, "local_processing_mode", False)),
+        config.embedding.provider,
+        config.embedding.model,
+        config.embedding.base_url,
+        config.embedding.api_key,
+        config.llm.base_url,
+        config.llm.api_key,
+        bool(config.privacy.local_processing_mode),
     )
 
 
 def _reranker_key(config: AppConfig, model_name: str | None) -> tuple[object, ...]:
     """Отпечаток настроек, влияющих на поведение ``Reranker``."""
-    return (model_name, str(getattr(config, "reranker_model", "") or ""))
+    return (model_name, str(config.embedding.reranker_model or ""))
 
 
 def _close_quietly(resource: Any) -> None:

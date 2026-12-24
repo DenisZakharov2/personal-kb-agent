@@ -11,8 +11,10 @@ importlib.resources из пакета kb_agent.resources. Пользовател
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from importlib import resources as importlib_resources
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing_extensions import Self
@@ -146,8 +148,137 @@ def read_resource_text(package: str, resource_name: str) -> str | None:
         return None
 
 
+class LLMConfig(BaseModel):
+    """Настройки LLM-провайдера (подконфиг ``AppConfig.llm``)."""
+
+    provider: str = Field(
+        default="openai",
+        description="Провайдер: openai, kimi, anthropic, ollama, openrouter, custom",
+    )
+    api_key: str | None = Field(default=None, repr=False, description="API-ключ LLM-провайдера")
+    base_url: str = Field(
+        default="https://api.openai.com/v1", description="Базовый URL API провайдера"
+    )
+    model: str = Field(default="gpt-4o-mini", description="Модель LLM")
+    temperature: float = Field(default=0.3, description="Температура модели")
+    max_tokens: int = Field(default=2000, description="Максимум токенов в ответе")
+    timeout: float = Field(default=60.0, description="Таймаут запроса к LLM, секунд")
+    max_retries: int = Field(
+        default=2,
+        description="Число повторов запроса при 429/5xx и сетевых ошибках",
+    )
+
+
+class EmbeddingConfig(BaseModel):
+    """Настройки эмбеддингов и реранкера (подконфиг ``AppConfig.embedding``)."""
+
+    provider: str = Field(
+        default="sentence-transformers",
+        description="Провайдер embeddings: sentence-transformers (local), ollama, openai, custom",
+    )
+    model: str = Field(
+        default="intfloat/multilingual-e5-small",
+        description="Модель embeddings (для ollama/openai — модель endpoint /embeddings)",
+    )
+    base_url: str = Field(
+        default="",
+        description="Базовый URL embeddings endpoint (пусто — openai_base_url или дефолт провайдера)",
+    )
+    api_key: str = Field(
+        default="",
+        repr=False,
+        description="API-ключ embeddings endpoint (пусто — openai_api_key)",
+    )
+    reranker_enabled: bool = Field(
+        default=False,
+        description="Включать ли cross-encoder rerank в гибридном поиске по умолчанию",
+    )
+    reranker_model: str = Field(
+        default="BAAI/bge-reranker-v2-m3",
+        description="Cross-encoder модель для rerank",
+    )
+
+
+class ProactiveConfig(BaseModel):
+    """Настройки проактивных инсайтов и дайджестов (подконфиг ``AppConfig.proactive``)."""
+
+    enabled: bool = Field(
+        default=True,
+        description="Глобальный рубильник проактивных авто-инсайтов (false отключает фичу)",
+    )
+    novelty_max_sim: float = Field(
+        default=0.85,
+        ge=0.5,
+        le=0.99,
+        description="Порог косинусного сходства для Novelty Gate проактивных инсайтов",
+    )
+    digest_enabled: bool = Field(
+        default=False,
+        description="Формировать дайджест в конце process run, если за сегодня его ещё нет",
+    )
+    digest_schedule: str = Field(
+        default="daily",
+        description="Период дайджеста по расписанию: daily / weekly / all",
+    )
+
+
+class PrivacyConfig(BaseModel):
+    """Настройки приватности и редакции данных (подконфиг ``AppConfig.privacy``)."""
+
+    local_processing_mode: bool = Field(
+        default=False,
+        description="Режим локальной обработки: данные не отправляются внешнему LLM",
+    )
+    redact_fields: str = Field(
+        default="",
+        description="Список полей для редакции через запятую (например, email,phone,canonical_url)",
+    )
+    redact_sources: str = Field(
+        default="",
+        description="Список source_id для маскирования через запятую (не уходят в LLM)",
+    )
+    llm_judge_enabled: bool = Field(
+        default=False,
+        description="LLM-as-judge: вторая проверка сообщений с признаками prompt injection",
+    )
+
+
+# Соответствие legacy-полей AppConfig → (подконфиг, имя поля).
+_LEGACY_FIELD_MAP: dict[str, tuple[str, str]] = {
+    "llm_provider": ("llm", "provider"),
+    "openai_api_key": ("llm", "api_key"),
+    "openai_base_url": ("llm", "base_url"),
+    "openai_model": ("llm", "model"),
+    "openai_temperature": ("llm", "temperature"),
+    "openai_max_tokens": ("llm", "max_tokens"),
+    "llm_timeout": ("llm", "timeout"),
+    "llm_max_retries": ("llm", "max_retries"),
+    "embedding_provider": ("embedding", "provider"),
+    "embedding_model": ("embedding", "model"),
+    "embedding_base_url": ("embedding", "base_url"),
+    "embedding_api_key": ("embedding", "api_key"),
+    "reranker_enabled": ("embedding", "reranker_enabled"),
+    "reranker_model": ("embedding", "reranker_model"),
+    "proactive_insights_enabled": ("proactive", "enabled"),
+    "proactive_novelty_max_sim": ("proactive", "novelty_max_sim"),
+    "digest_enabled": ("proactive", "digest_enabled"),
+    "digest_schedule": ("proactive", "digest_schedule"),
+    "local_processing_mode": ("privacy", "local_processing_mode"),
+    "redact_fields": ("privacy", "redact_fields"),
+    "redact_sources": ("privacy", "redact_sources"),
+    "llm_judge_enabled": ("privacy", "llm_judge_enabled"),
+}
+
+
 class AppConfig(BaseModel):
-    """Основная конфигурация приложения."""
+    """Основная конфигурация приложения.
+
+    Поля LLM/embeddings/проактивности/приватности сгруппированы в подконфиги
+    ``llm``, ``embedding``, ``proactive``, ``privacy``. Плоские имена
+    (``config.openai_model`` и т.п.) сохранены как свойства-делегаты, а также
+    принимаются в конструкторе и ``model_copy(update=...)`` для обратной
+    совместимости.
+    """
 
     vault_path: Path | None = Field(
         default=None, description="Путь к Obsidian vault (по умолчанию data_dir/vault)"
@@ -175,95 +306,23 @@ class AppConfig(BaseModel):
         default=None,
         description="Каталог шаблонов заметок по типам источников (по умолчанию config/templates)",
     )
-    embedding_provider: str = Field(
-        default="sentence-transformers",
-        description="Провайдер embeddings: sentence-transformers (local), ollama, openai, custom",
+    # ---- Подконфиги (каноническое представление) ----
+    llm: LLMConfig = Field(default_factory=LLMConfig, description="Настройки LLM-провайдера")
+    embedding: EmbeddingConfig = Field(
+        default_factory=EmbeddingConfig, description="Настройки эмбеддингов и реранкера"
     )
-    embedding_model: str = Field(
-        default="intfloat/multilingual-e5-small",
-        description="Модель embeddings (для ollama/openai — модель endpoint /embeddings)",
+    proactive: ProactiveConfig = Field(
+        default_factory=ProactiveConfig,
+        description="Настройки проактивных инсайтов и дайджестов",
     )
-    embedding_base_url: str = Field(
-        default="",
-        description="Базовый URL embeddings endpoint (пусто — openai_base_url или дефолт провайдера)",
+    privacy: PrivacyConfig = Field(
+        default_factory=PrivacyConfig,
+        description="Настройки приватности и редакции данных",
     )
-    embedding_api_key: str = Field(
-        default="",
-        repr=False,
-        description="API-ключ embeddings endpoint (пусто — openai_api_key)",
-    )
-    reranker_enabled: bool = Field(
-        default=False,
-        description="Включать ли cross-encoder rerank в гибридном поиске по умолчанию",
-    )
-    reranker_model: str = Field(
-        default="BAAI/bge-reranker-v2-m3",
-        description="Cross-encoder модель для rerank",
-    )
-    llm_judge_enabled: bool = Field(
-        default=False,
-        description="LLM-as-judge: вторая проверка сообщений с признаками prompt injection",
-    )
+
     session_summary_min_messages: int = Field(
         default=20,
         description="Авто-суммаризация сессии после стольких новых фактов (0 — выключено)",
-    )
-    digest_enabled: bool = Field(
-        default=False,
-        description="Формировать дайджест в конце process run, если за сегодня его ещё нет",
-    )
-    digest_schedule: str = Field(
-        default="daily",
-        description="Период дайджеста по расписанию: daily / weekly / all",
-    )
-    proactive_insights_enabled: bool = Field(
-        default=True,
-        description="Глобальный рубильник проактивных авто-инсайтов (false отключает фичу)",
-    )
-    proactive_novelty_max_sim: float = Field(
-        default=0.85,
-        ge=0.5,
-        le=0.99,
-        description="Порог косинусного сходства для Novelty Gate проактивных инсайтов",
-    )
-
-    # LLM
-    llm_provider: str = Field(
-        default="openai",
-        description="Провайдер: openai, kimi, anthropic, ollama, openrouter, custom",
-    )
-    openai_api_key: str | None = Field(
-        default=None, repr=False, description="API-ключ LLM-провайдера"
-    )
-    openai_base_url: str = Field(
-        default="https://api.openai.com/v1", description="Базовый URL API провайдера"
-    )
-    openai_model: str = Field(default="gpt-4o-mini", description="Модель LLM")
-    openai_temperature: float = Field(default=0.3, description="Температура модели")
-    openai_max_tokens: int = Field(default=2000, description="Максимум токенов в ответе")
-    llm_timeout: float = Field(default=60.0, description="Таймаут запроса к LLM, секунд")
-    llm_max_retries: int = Field(
-        default=2,
-        description="Число повторов запроса при 429/5xx и сетевых ошибках",
-    )
-
-    # Режим локальной обработки (6.2).
-    # При local_processing_mode=True данные не уходят за пределы локального
-    # Ollama/локальной модели. Внешние провайдеры (OpenAI, Kimi, OpenRouter)
-    # блокируются.
-    local_processing_mode: bool = Field(
-        default=False,
-        description="Режим локальной обработки: данные не отправляются внешнему LLM",
-    )
-
-    # Redaction (6.2): поля и источники, исключаемые из отправки внешнему LLM.
-    redact_fields: str = Field(
-        default="",
-        description="Список полей для редакции через запятую (например, email,phone,canonical_url)",
-    )
-    redact_sources: str = Field(
-        default="",
-        description="Список source_id для маскирования через запятую (не уходят в LLM)",
     )
 
     # Параметры сбора (из .env / переменных окружения)
@@ -303,6 +362,230 @@ class AppConfig(BaseModel):
     yt_months: int = Field(default=16, description="Глубина бэклога YouTube в месяцах")
     yt_sub_langs: str = Field(default="ru,en", description="Языки субтитров через запятую")
     limit: int = Field(default=10, description="Постов/видео с каждого источника за запуск")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_flat_fields(cls, data: Any) -> Any:
+        """Переносит legacy-плоские поля в подконфиги при конструировании."""
+        if not isinstance(data, dict):
+            return data
+        remaining = dict(data)
+        grouped: dict[str, dict[str, Any]] = {}
+        for flat_name, (group, attr) in _LEGACY_FIELD_MAP.items():
+            if flat_name in remaining:
+                grouped.setdefault(group, {})[attr] = remaining.pop(flat_name)
+        for group, values in grouped.items():
+            if group in remaining:
+                existing = remaining[group]
+                if isinstance(existing, dict):
+                    # Явно переданный вложенный ключ имеет приоритет.
+                    remaining[group] = {**values, **existing}
+                continue
+            remaining[group] = values
+        return remaining
+
+    def model_copy(
+        self,
+        *,
+        update: Mapping[str, Any] | None = None,
+        deep: bool = False,
+    ) -> Self:
+        """Копия модели с поддержкой legacy-плоских ключей в ``update``."""
+        if update:
+            translated: dict[str, Any] = dict(update)
+            grouped: dict[str, dict[str, Any]] = {}
+            for flat_name, (group, attr) in _LEGACY_FIELD_MAP.items():
+                if flat_name in translated:
+                    grouped.setdefault(group, {})[attr] = translated.pop(flat_name)
+            for group, changes in grouped.items():
+                if group in translated:
+                    existing = translated[group]
+                    if hasattr(existing, "model_copy"):
+                        translated[group] = existing.model_copy(update=changes)
+                    elif isinstance(existing, dict):
+                        translated[group] = {**changes, **existing}
+                    continue
+                current = getattr(self, group)
+                translated[group] = current.model_copy(update=changes)
+            update = translated
+        return super().model_copy(update=update, deep=deep)
+
+    # ---- Плоские legacy-делегаты (обратная совместимость) ----
+    @property
+    def llm_provider(self) -> str:
+        return self.llm.provider
+
+    @llm_provider.setter
+    def llm_provider(self, value: str) -> None:
+        self.llm.provider = value
+
+    @property
+    def openai_api_key(self) -> str | None:
+        return self.llm.api_key
+
+    @openai_api_key.setter
+    def openai_api_key(self, value: str | None) -> None:
+        self.llm.api_key = value
+
+    @property
+    def openai_base_url(self) -> str:
+        return self.llm.base_url
+
+    @openai_base_url.setter
+    def openai_base_url(self, value: str) -> None:
+        self.llm.base_url = value
+
+    @property
+    def openai_model(self) -> str:
+        return self.llm.model
+
+    @openai_model.setter
+    def openai_model(self, value: str) -> None:
+        self.llm.model = value
+
+    @property
+    def openai_temperature(self) -> float:
+        return self.llm.temperature
+
+    @openai_temperature.setter
+    def openai_temperature(self, value: float) -> None:
+        self.llm.temperature = value
+
+    @property
+    def openai_max_tokens(self) -> int:
+        return self.llm.max_tokens
+
+    @openai_max_tokens.setter
+    def openai_max_tokens(self, value: int) -> None:
+        self.llm.max_tokens = value
+
+    @property
+    def llm_timeout(self) -> float:
+        return self.llm.timeout
+
+    @llm_timeout.setter
+    def llm_timeout(self, value: float) -> None:
+        self.llm.timeout = value
+
+    @property
+    def llm_max_retries(self) -> int:
+        return self.llm.max_retries
+
+    @llm_max_retries.setter
+    def llm_max_retries(self, value: int) -> None:
+        self.llm.max_retries = value
+
+    @property
+    def embedding_provider(self) -> str:
+        return self.embedding.provider
+
+    @embedding_provider.setter
+    def embedding_provider(self, value: str) -> None:
+        self.embedding.provider = value
+
+    @property
+    def embedding_model(self) -> str:
+        return self.embedding.model
+
+    @embedding_model.setter
+    def embedding_model(self, value: str) -> None:
+        self.embedding.model = value
+
+    @property
+    def embedding_base_url(self) -> str:
+        return self.embedding.base_url
+
+    @embedding_base_url.setter
+    def embedding_base_url(self, value: str) -> None:
+        self.embedding.base_url = value
+
+    @property
+    def embedding_api_key(self) -> str:
+        return self.embedding.api_key
+
+    @embedding_api_key.setter
+    def embedding_api_key(self, value: str) -> None:
+        self.embedding.api_key = value
+
+    @property
+    def reranker_enabled(self) -> bool:
+        return self.embedding.reranker_enabled
+
+    @reranker_enabled.setter
+    def reranker_enabled(self, value: bool) -> None:
+        self.embedding.reranker_enabled = value
+
+    @property
+    def reranker_model(self) -> str:
+        return self.embedding.reranker_model
+
+    @reranker_model.setter
+    def reranker_model(self, value: str) -> None:
+        self.embedding.reranker_model = value
+
+    @property
+    def proactive_insights_enabled(self) -> bool:
+        return self.proactive.enabled
+
+    @proactive_insights_enabled.setter
+    def proactive_insights_enabled(self, value: bool) -> None:
+        self.proactive.enabled = value
+
+    @property
+    def proactive_novelty_max_sim(self) -> float:
+        return self.proactive.novelty_max_sim
+
+    @proactive_novelty_max_sim.setter
+    def proactive_novelty_max_sim(self, value: float) -> None:
+        self.proactive.novelty_max_sim = value
+
+    @property
+    def digest_enabled(self) -> bool:
+        return self.proactive.digest_enabled
+
+    @digest_enabled.setter
+    def digest_enabled(self, value: bool) -> None:
+        self.proactive.digest_enabled = value
+
+    @property
+    def digest_schedule(self) -> str:
+        return self.proactive.digest_schedule
+
+    @digest_schedule.setter
+    def digest_schedule(self, value: str) -> None:
+        self.proactive.digest_schedule = value
+
+    @property
+    def local_processing_mode(self) -> bool:
+        return self.privacy.local_processing_mode
+
+    @local_processing_mode.setter
+    def local_processing_mode(self, value: bool) -> None:
+        self.privacy.local_processing_mode = value
+
+    @property
+    def redact_fields(self) -> str:
+        return self.privacy.redact_fields
+
+    @redact_fields.setter
+    def redact_fields(self, value: str) -> None:
+        self.privacy.redact_fields = value
+
+    @property
+    def redact_sources(self) -> str:
+        return self.privacy.redact_sources
+
+    @redact_sources.setter
+    def redact_sources(self, value: str) -> None:
+        self.privacy.redact_sources = value
+
+    @property
+    def llm_judge_enabled(self) -> bool:
+        return self.privacy.llm_judge_enabled
+
+    @llm_judge_enabled.setter
+    def llm_judge_enabled(self, value: bool) -> None:
+        self.privacy.llm_judge_enabled = value
 
     @model_validator(mode="after")
     def _resolve_paths(self) -> Self:
