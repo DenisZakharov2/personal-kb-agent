@@ -107,3 +107,84 @@ class TestP2SourceRegistryCacheAndExtra:
         loaded = fresh.get("local_extra")
         assert loaded is not None
         assert loaded.extra == {"extensions": [".md", ".pdf"]}
+
+
+class TestP2MigrationSafety:
+    """P2-5: обязательный бэкап и атомарные SQL-шаги миграций."""
+
+    @staticmethod
+    def _make_previous_version_db(path: Path) -> None:
+        import sqlite3
+
+        from kb_agent.storage.migrations import _SCHEMA, SCHEMA_VERSION
+
+        conn = sqlite3.connect(str(path))
+        conn.row_factory = sqlite3.Row
+        conn.execute("CREATE TABLE schema_version (version INTEGER PRIMARY KEY)")
+        for version, step in _SCHEMA:
+            if version >= SCHEMA_VERSION:
+                break
+            if callable(step):
+                step(conn)
+            elif isinstance(step, str):
+                conn.executescript(step)
+            conn.execute("INSERT OR REPLACE INTO schema_version (version) VALUES (?)", (version,))
+            conn.commit()
+        conn.close()
+
+    def test_backup_failure_aborts_migration(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import sqlite3
+
+        from kb_agent.storage import db as db_module
+        from kb_agent.storage.migrations import SCHEMA_VERSION, init_schema
+
+        db_path = tmp_path / "old.db"
+        self._make_previous_version_db(db_path)
+        conn = sqlite3.connect(str(db_path))
+        conn.row_factory = sqlite3.Row
+
+        def _boom(_path: Path) -> None:
+            raise OSError("disk full")
+
+        monkeypatch.setattr(db_module, "backup_before_migration", _boom)
+        with pytest.raises(RuntimeError):
+            init_schema(conn)
+        version = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0]
+        assert version == SCHEMA_VERSION - 1
+        conn.close()
+
+    def test_allow_without_backup_flag_proceeds(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import sqlite3
+
+        from kb_agent.storage import db as db_module
+        from kb_agent.storage.migrations import SCHEMA_VERSION, init_schema
+
+        db_path = tmp_path / "old.db"
+        self._make_previous_version_db(db_path)
+        conn = sqlite3.connect(str(db_path))
+        conn.row_factory = sqlite3.Row
+
+        def _boom(_path: Path) -> None:
+            raise OSError("disk full")
+
+        monkeypatch.setattr(db_module, "backup_before_migration", _boom)
+        assert init_schema(conn, allow_without_backup=True) == SCHEMA_VERSION
+        conn.close()
+
+    def test_sql_migration_step_is_atomic_on_failure(self) -> None:
+        import sqlite3
+
+        from kb_agent.storage.migrations import _apply_sql_step
+
+        conn = sqlite3.connect(":memory:")
+        with pytest.raises(sqlite3.Error):
+            _apply_sql_step(conn, "CREATE TABLE atomic_probe (x INTEGER); THIS IS NOT SQL;")
+        tables = {
+            row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        }
+        assert "atomic_probe" not in tables
+        conn.close()

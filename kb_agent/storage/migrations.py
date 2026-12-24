@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 
@@ -968,8 +969,34 @@ _SCHEMA: list[tuple[int, str | object]] = [
 SCHEMA_VERSION = max(v for v, _ in _SCHEMA)
 
 
-def init_schema(conn: sqlite3.Connection) -> int:
-    """Применяет все шаги схемы до текущей версии. Возвращает итоговую версию."""
+def _apply_sql_step(conn: sqlite3.Connection, step: str) -> None:
+    """Выполняет SQL-шаг миграции атомарно.
+
+    ``executescript`` делает неявный COMMIT до выполнения и может оставить БД
+    в полуприменённом состоянии при сбое, поэтому оборачиваем скрипт в явную
+    транзакцию ``BEGIN IMMEDIATE ... COMMIT`` с откатом при ошибке.
+    """
+    try:
+        conn.executescript(f"BEGIN IMMEDIATE;\n{step}\nCOMMIT;")
+    except Exception:
+        try:
+            conn.rollback()
+        except sqlite3.Error:
+            pass
+        raise
+
+
+def init_schema(
+    conn: sqlite3.Connection,
+    *,
+    allow_without_backup: bool = False,
+) -> int:
+    """Применяет все шаги схемы до текущей версии. Возвращает итоговую версию.
+
+    При ошибке создания бэкапа перед миграцией миграция прерывается, если не
+    передан ``allow_without_backup=True`` или переменная окружения
+    ``KB_ALLOW_MIGRATION_WITHOUT_BACKUP=true``.
+    """
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS schema_version (
@@ -982,6 +1009,9 @@ def init_schema(conn: sqlite3.Connection) -> int:
         "SELECT version FROM schema_version ORDER BY version DESC LIMIT 1"
     ).fetchone()
     current_version = row["version"] if row else 0
+    allow_without_backup = allow_without_backup or os.environ.get(
+        "KB_ALLOW_MIGRATION_WITHOUT_BACKUP", ""
+    ).strip().lower() in ("1", "true", "yes")
     # Бэкап перед деструктивными миграциями только на существующей БД, которой
     # ещё предстоит мигрировать (0 < current_version < SCHEMA_VERSION). На свежей
     # БД (current_version == 0) бэкап не создаётся; на уже актуальной
@@ -996,14 +1026,22 @@ def init_schema(conn: sqlite3.Connection) -> int:
         if db_row and len(db_row) >= 3 and db_row[2]:
             try:
                 backup_before_migration(_Path(str(db_row[2])))
-            except Exception:  # noqa: BLE001
-                logger.warning("Не удалось создать бэкап перед миграцией")
+            except Exception as exc:
+                if not allow_without_backup:
+                    logger.error("Не удалось создать бэкап перед миграцией: %s", exc)
+                    raise RuntimeError(
+                        "Бэкап перед миграцией не создан — миграция прервана"
+                    ) from exc
+                logger.warning(
+                    "Не удалось создать бэкап перед миграцией (разрешено явным флагом): %s",
+                    exc,
+                )
     for version, step in _SCHEMA:
         if version > current_version:
             if callable(step):
                 step(conn)
             elif isinstance(step, str):
-                conn.executescript(step)
+                _apply_sql_step(conn, step)
             conn.execute(
                 "INSERT OR REPLACE INTO schema_version (version) VALUES (?)",
                 (version,),
