@@ -1,6 +1,6 @@
 [project]
 name = "personal-kb-agent"
-version = "0.7.6"
+version = "0.8.0"
 description = "Платформа и инструменты для ИИ-агентов над персональной базой знаний (Obsidian): MCP-сервер, Web UI, CLI, сбор из 7 источников, гибридный поиск, граф знаний, проактивные инсайты, память с namespace"
 readme = "README.md"
 requires-python = ">=3.10"

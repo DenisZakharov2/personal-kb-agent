@@ -5,6 +5,17 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект следует [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.8.0] - 2026-12-24
+
+### Декомпозиция P2-1 и двуязычная документация
+- **AppConfig:** поля сгруппированы в подконфиги `llm` (`LLMConfig`), `embedding` (`EmbeddingConfig`), `proactive` (`ProactiveConfig`), `privacy` (`PrivacyConfig`); плоские имена (`config.openai_model` и др.) сохранены как свойства-делегаты, принимаются в конструкторе, `model_copy(update=...)` и прежних `KB_*` env-переменных.
+- **`core/proactive_insights/`:** модуль разбит на пакет `types.py` (модели и чистые помощники), `triggers.py` (5 триггеров и загрузка данных), `budget.py` (порог/cooldown/бюджет), `synthesizer.py` (LLM-синтез и Novelty Gate), `engine.py` (оркестратор) с сохранением фасада `ProactiveInsightEngine` и приватных методов.
+- **`storage/proactive/`:** модуль разбит на `constants.py`, `base.py`, `settings.py`, `projects.py`, `insights.py`, `repository.py` (фасад `ProactiveRepository` на mixin'ах) с сохранением всех импортов и поведения.
+- **`processing/llm_client/`:** модуль разбит на `models.py`, `ollama.py`, `policy.py`, `judge.py`, `transport.py`, `summarize.py`, `client.py`; фасад сохраняет `LLMClient`, `LLMResponse`, `SummaryData`, `_extract_json_block`, `_split_for_summarize` и patch-совместимость `llm_client.httpx.Client`.
+- **`processing/pipeline/`:** модуль разбит на `base.py`, `queue.py`, `digest.py`, `runner.py`, `client.py`; фасад сохраняет `Pipeline`, `run_digest` и patch-цели `run_collection`/`ensure_prompt_seeded`.
+- **Документация:** полноценный двуязычный `README.md` / `README.en.md` с переключателем языка, архитектурой, MCP-моделью прав, контрактом ошибок, приватностью и самоулучшением; актуализированы `AGENTS.md` и `docs/architecture.md`.
+- **T1:** тесты раскладки пакетов и подконфигов в `tests/test_v080_config.py`.
+
 ## [0.7.6] - 2026-12-24
 
 ### DX и производительность (дорожная карта v0.7.5)

@@ -62,15 +62,15 @@ flowchart TD
 |---|---|---|
 | **Конфигурация** | `kb_agent/config.py`, `.env` | Переменные окружения, пути, профиль, онбординг (Pydantic v2) |
 | **Источники** | `kb_agent/sources/registry.py`, `kb_agent/sources/manager.py`, `kb_agent/sources/{telegram,youtube,rss,web,x,gmail,local_files}.py`, `kb_agent/sources/url_fetch.py` | 7 типов источников; SQLite-таблица `sources` — источник истины; YAML — только import/export |
-| **Сбор** | `kb_agent/processing/pipeline.py` | Конвейер: сбор → Relevance Gate → суммаризация → vault → FTS → каталог → дайджест |
-| **LLM** | `kb_agent/processing/llm_client.py` | OpenAI-совместимый API, circuit breaker, повторы, потоковый режим, защита от prompt injection |
+| **Сбор** | `kb_agent/processing/pipeline/` | Конвейер: сбор → Relevance Gate → суммаризация → vault → FTS → каталог → дайджест |
+| **LLM** | `kb_agent/processing/llm_client/` | OpenAI-совместимый API, circuit breaker, повторы, потоковый режим, защита от prompt injection |
 | **Хранение** | `kb_agent/storage/state.py` + `kb_agent/storage/repos/{notes,memory,proactive,...}.py`, `kb_agent/storage/vault.py`, `kb_agent/storage/pending.py`, `kb_agent/storage/catalog.py` | SQLite WAL + FTS5 + миграции (схема v39), атомарные транзакции (BEGIN IMMEDIATE + SAVEPOINT), заметки .md, pending, каталог |
 | **Память** | `kb_agent/core/memory.py`, `kb_agent/storage/repos/memory.py` | Долгосрочная память agent_memories с namespace/agent_id, семантический rerank, кэш embedding_blob |
 | **Эмбеддинги** | `kb_agent/core/embeddings.py` | E5-префиксы query:/passage:, note_chunks, semantic_search_chunks (смешанные размерности) |
 | **Синхронизация vault** | `kb_agent/core/vault_sync.py` | Инкрементальный скан vault (mtime+SHA-256), игнор служебных папок (MOC, Архив, Digests, Graph) |
 | **Поиск** | `kb_agent/core/search.py`, `kb_agent/core/graph.py` | FTS5 + гибридный поиск, граф знаний, сущности, противоречия |
 | **Дайджест/MOC** | `kb_agent/core/digest.py` | Дайджесты за период, MOC, проактивные инсайты в дайджесте |
-| **Проактивные инсайты** | `kb_agent/core/proactive_insights.py`, `kb_agent/storage/proactive.py` | Проактивные авто-инсайты по проектам, адаптивная калибровка порогов |
+| **Проактивные инсайты** | `kb_agent/core/proactive_insights/`, `kb_agent/storage/proactive/` | Проактивные авто-инсайты по проектам, адаптивная калибровка порогов |
 | **MCP** | `kb_agent/agents/mcp/{resources,tools_*,runtime,registry,server,prompts}.py` | Ресурсы `kb://*`, 3-уровневая модель инструментов, read-in-executor, HTTP-транспорт |
 | **Web UI** | `kb_agent/webui/{app,security,routes_api,routes_ui}.py` | FastAPI, Bearer-токен, CSRF double-submit, CSP nonce, TrustedHost, include_private=False |
 | **CLI** | `kb_agent/cli/{main,commands/*.py}` | Typer: process run/reindex/doctor/reconcile/backup/capture/confirm/sources/graph |
