@@ -372,7 +372,7 @@ def kb_get_note_handler(_ctx: Any, args: NoteInput) -> Any:
     if bool(note.get("is_private", 0)):
         return _error_result(
             "forbidden",
-            f"Note {note_id} is marked private and is not available to an external agent via MCP.",
+            f"Note {note_id} is marked private (forbidden for external agents via MCP).",
         )
 
     note_output = NoteOutput(
