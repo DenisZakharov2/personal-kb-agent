@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import typer
 
+from kb_agent.cli.output import error_payload
 from kb_agent.cli.output import output_json as _output_json
 from kb_agent.config import load_config
 from kb_agent.sources.registry import SourceConfig, SourceRegistry, normalize_source
@@ -123,7 +124,7 @@ def sources_add(
         except ValueError as exc:
             msg = str(exc)
             if json_output:
-                _output_json({"error": msg})
+                _output_json(error_payload("invalid_argument", msg))
             else:
                 typer.echo(msg, err=True)
             raise typer.Exit(code=1)
@@ -133,7 +134,7 @@ def sources_add(
         if registry.get(source_id):
             msg = f"Источник {source_id} уже существует."
             if json_output:
-                _output_json({"error": msg, "source_id": source_id})
+                _output_json(error_payload("conflict", msg, source_id=source_id))
             else:
                 typer.echo(msg, err=True)
             raise typer.Exit(code=1)
@@ -165,7 +166,7 @@ def sources_add(
         else:
             msg = f"Не удалось добавить источник {source_id}."
             if json_output:
-                _output_json({"error": msg, "source_id": source_id})
+                _output_json(error_payload("internal_error", msg, source_id=source_id))
             else:
                 typer.echo(msg, err=True)
             raise typer.Exit(code=1)
@@ -193,7 +194,7 @@ def sources_remove(
         if not registry.get(source_id):
             msg = f"Источник {source_id} не найден."
             if json_output:
-                _output_json({"error": msg, "source_id": source_id})
+                _output_json(error_payload("not_found", msg, source_id=source_id))
             else:
                 typer.echo(msg, err=True)
             raise typer.Exit(code=1)
@@ -211,7 +212,7 @@ def sources_remove(
         else:
             msg = f"Не удалось удалить источник {source_id}."
             if json_output:
-                _output_json({"error": msg, "source_id": source_id})
+                _output_json(error_payload("internal_error", msg, source_id=source_id))
             else:
                 typer.echo(msg, err=True)
             raise typer.Exit(code=1)
@@ -231,7 +232,7 @@ def _toggle_source(source_id: str, enabled: bool, json_output: bool) -> None:
         if not source:
             msg = f"Источник {source_id} не найден."
             if json_output:
-                _output_json({"error": msg, "source_id": source_id})
+                _output_json(error_payload("not_found", msg, source_id=source_id))
             else:
                 typer.echo(msg, err=True)
             raise typer.Exit(code=1)

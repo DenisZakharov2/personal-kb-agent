@@ -33,7 +33,9 @@ def digest_command(
 ) -> None:
     """Формирует дайджест заметок за период через LLM и сохраняет в vault/Digests/YYYY-MM-DD.md."""
     if output not in ("vault", "stdout", "telegram"):
-        typer.echo(f"Ошибка: неизвестный --output {output!r} (vault|stdout|telegram)")
+        typer.echo(
+            f"Ошибка [invalid_argument]: неизвестный --output {output!r} (vault|stdout|telegram)"
+        )
         raise typer.Exit(code=2)
     config = load_config()
     state = StateManager(config.db_file)
@@ -67,7 +69,7 @@ def moc_command(
 ) -> None:
     """Формирует карту контента (MOC); без флагов — общий vault/MOC.md."""
     if topic and all_topics:
-        typer.echo("Ошибка: --topic и --all взаимоисключающи")
+        typer.echo("Ошибка [invalid_argument]: --topic и --all взаимоисключающи")
         raise typer.Exit(code=2)
     config = load_config()
     state = StateManager(config.db_file)

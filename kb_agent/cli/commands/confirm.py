@@ -15,6 +15,7 @@ from kb_agent.cli.output import output_json as _output_json
 from kb_agent.config import load_config
 from kb_agent.storage.pending import PendingManager
 from kb_agent.storage.state import StateManager
+from kb_agent.utils.errors import error_contract
 from kb_agent.utils.logger import setup_logger
 
 logger = setup_logger("kb_agent.cli.confirm")
@@ -49,10 +50,11 @@ def confirm_command(
         pm = PendingManager(state, config=config)
         change = pm.get_change(change_id)
         if not change:
+            msg = f"Pending-запрос с change_id {change_id} не найден."
             result = {
                 "change_id": change_id,
                 "status": "not_found",
-                "message": f"Pending-запрос с change_id {change_id} не найден.",
+                **error_contract("not_found", msg),
             }
             if json_output:
                 _output_json(result)
@@ -65,7 +67,9 @@ def confirm_command(
             result = {
                 "change_id": change_id,
                 "status": "error",
-                "message": "Для --json требуется явный --revision или --yes.",
+                **error_contract(
+                    "invalid_argument", "Для --json требуется явный --revision или --yes."
+                ),
             }
             _output_json(result)
             raise typer.Exit(code=1)
@@ -106,10 +110,14 @@ def confirm_command(
                 typer.echo("  Статус: applied")
         else:
             if change["status"] != "pending":
+                msg = (
+                    f"Pending-запрос {change_id} уже имеет статус {change['status']} "
+                    "и не может быть подтверждён повторно."
+                )
                 result = {
                     "change_id": change_id,
                     "status": change["status"],
-                    "message": f"Pending-запрос {change_id} уже имеет статус {change['status']} и не может быть подтверждён повторно.",
+                    **error_contract("invalid_state", msg),
                 }
                 if json_output:
                     _output_json(result)
@@ -122,7 +130,9 @@ def confirm_command(
                 result = {
                     "change_id": change_id,
                     "status": "failed",
-                    "message": f"Ошибка при применении pending-запроса {change_id}.",
+                    **error_contract(
+                        "internal_error", f"Ошибка при применении pending-запроса {change_id}."
+                    ),
                 }
                 if json_output:
                     _output_json(result)

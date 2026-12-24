@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import typer
 
+from kb_agent.cli.output import error_payload
 from kb_agent.cli.output import output_json as _output_json
 from kb_agent.config import load_config
 from kb_agent.feedback.collector import FeedbackCollector
@@ -37,7 +38,7 @@ def feedback_rate(
     if not (1 <= score <= 5):
         msg = "Ошибка: оценка должна быть от 1 до 5."
         if json_output:
-            _output_json({"error": msg, "note_id": note_id, "score": score})
+            _output_json(error_payload("invalid_argument", msg, note_id=note_id, score=score))
         else:
             typer.echo(msg, err=True)
         raise typer.Exit(code=1)

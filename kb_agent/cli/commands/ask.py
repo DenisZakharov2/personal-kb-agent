@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import typer
 
+from kb_agent.cli.output import error_payload
 from kb_agent.cli.output import output_json as _output_json
 from kb_agent.config import load_config
 from kb_agent.core.insights import InsightsEngine
@@ -45,7 +46,8 @@ def ask_command(
 ) -> None:
     """Задать вопрос базе знаний и получить ответ со ссылками на заметки."""
     if stream and json_output:
-        typer.echo("Ошибка: --stream нельзя использовать с --json")
+        msg = "Ошибка: --stream нельзя использовать с --json"
+        _output_json(error_payload("invalid_argument", msg))
         raise typer.Exit(code=2)
     config = load_config()
     state = StateManager(config.db_file)

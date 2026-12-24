@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import typer
 
+from kb_agent.cli.output import error_payload
 from kb_agent.cli.output import output_json as _output_json
 from kb_agent.config import load_config
 from kb_agent.core.update import KnowledgeUpdater
@@ -48,10 +49,11 @@ def merge_command(
 
         # ---- Валидация ----
         if note_id_1 == note_id_2:
-            error = {
-                "error": "validation",
-                "message": "note_id_1 и note_id_2 не могут совпадать.",
-            }
+            error = error_payload(
+                "invalid_argument",
+                "note_id_1 и note_id_2 не могут совпадать.",
+                legacy_error="validation",
+            )
             if json_output:
                 _output_json(error)
             else:
@@ -59,10 +61,11 @@ def merge_command(
             raise typer.Exit(code=1)
 
         if keep not in ("1", "2"):
-            error = {
-                "error": "validation",
-                "message": f"Параметр --keep должен быть 1 или 2, получено: {keep!r}",
-            }
+            error = error_payload(
+                "invalid_argument",
+                f"Параметр --keep должен быть 1 или 2, получено: {keep!r}",
+                legacy_error="validation",
+            )
             if json_output:
                 _output_json(error)
             else:
@@ -75,20 +78,22 @@ def merge_command(
         keep_note = state.get_note(keep_note_id)
         drop_note = state.get_note(drop_note_id)
         if keep_note is None:
-            error = {
-                "error": "not_found",
-                "message": f"Основная заметка не найдена: {keep_note_id}",
-            }
+            error = error_payload(
+                "not_found",
+                f"Основная заметка не найдена: {keep_note_id}",
+                legacy_error="not_found",
+            )
             if json_output:
                 _output_json(error)
             else:
                 typer.echo(f"✗ Основная заметка не найдена: {keep_note_id}")
             raise typer.Exit(code=1)
         if drop_note is None:
-            error = {
-                "error": "not_found",
-                "message": f"Дубль не найден: {drop_note_id}",
-            }
+            error = error_payload(
+                "not_found",
+                f"Дубль не найден: {drop_note_id}",
+                legacy_error="not_found",
+            )
             if json_output:
                 _output_json(error)
             else:

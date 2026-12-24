@@ -15,10 +15,12 @@ from __future__ import annotations
 
 import typer
 
+from kb_agent.cli.output import error_payload
 from kb_agent.cli.output import output_json as _output_json
 from kb_agent.config import load_config
 from kb_agent.core.self_improvement import ImprovementProposal, SelfImprovementEngine
 from kb_agent.storage.state import StateManager
+from kb_agent.utils.errors import error_contract
 from kb_agent.utils.logger import setup_logger
 
 app = typer.Typer(
@@ -126,7 +128,7 @@ def self_improve_list(
     if status not in allowed:
         msg = f"Недопустимый статус: {status}. Доступны: {', '.join(allowed)}."
         if json_output:
-            _output_json({"error": msg})
+            _output_json(error_payload("invalid_argument", msg))
         else:
             typer.echo(msg, err=True)
         raise typer.Exit(code=1)
@@ -206,7 +208,7 @@ def self_improve_propose_prompt(
     if not new_content.strip():
         msg = "Ошибка: новое содержимое промпта не может быть пустым."
         if json_output:
-            _output_json({"error": msg, "prompt_name": prompt_name})
+            _output_json(error_payload("invalid_argument", msg, prompt_name=prompt_name))
         else:
             typer.echo(msg, err=True)
         raise typer.Exit(code=1)
@@ -221,7 +223,7 @@ def self_improve_propose_prompt(
         except ValueError as exc:
             msg = f"Ошибка: {exc}"
             if json_output:
-                _output_json({"error": msg, "prompt_name": prompt_name})
+                _output_json(error_payload("invalid_argument", msg, prompt_name=prompt_name))
             else:
                 typer.echo(msg, err=True)
             raise typer.Exit(code=1)
@@ -284,7 +286,7 @@ def self_improve_apply_prompt(
     if not new_content.strip():
         msg = "Ошибка: итоговое содержимое промпта не может быть пустым."
         if json_output:
-            _output_json({"error": msg, "proposal_id": proposal_id})
+            _output_json(error_payload("invalid_argument", msg, proposal_id=proposal_id))
         else:
             typer.echo(msg, err=True)
         raise typer.Exit(code=1)
@@ -298,7 +300,7 @@ def self_improve_apply_prompt(
         if not proposal:
             msg = f"Предложение {proposal_id} не найдено."
             if json_output:
-                _output_json({"error": msg, "proposal_id": proposal_id})
+                _output_json(error_payload("not_found", msg, proposal_id=proposal_id))
             else:
                 typer.echo(msg, err=True)
             raise typer.Exit(code=1)
@@ -367,7 +369,7 @@ def self_improve_reject(
         if not proposal:
             msg = f"Предложение {proposal_id} не найдено."
             if json_output:
-                _output_json({"error": msg, "proposal_id": proposal_id})
+                _output_json(error_payload("not_found", msg, proposal_id=proposal_id))
             else:
                 typer.echo(msg, err=True)
             raise typer.Exit(code=1)
@@ -474,7 +476,7 @@ def self_improve_apply_config(
         if not proposal_row:
             msg = f"Предложение {proposal_id} не найдено."
             if json_output:
-                _output_json({"error": msg, "proposal_id": proposal_id})
+                _output_json(error_payload("not_found", msg, proposal_id=proposal_id))
             else:
                 typer.echo(msg, err=True)
             raise typer.Exit(code=1)
@@ -543,7 +545,7 @@ def self_improve_rollback(
         if not current:
             msg = f"Активная версия промпта '{prompt_name}' не найдена."
             if json_output:
-                _output_json({"error": msg, "prompt_name": prompt_name})
+                _output_json(error_payload("not_found", msg, prompt_name=prompt_name))
             else:
                 typer.echo(msg, err=True)
             raise typer.Exit(code=1)
@@ -585,12 +587,13 @@ def self_improve_rollback(
             else:
                 typer.echo(f"✓ Промпт '{prompt_name}' откачен к версии {version}.")
         else:
+            msg = f"Не удалось откатить промпт '{prompt_name}' к версии {version}."
             result = {
                 "prompt_name": prompt_name,
                 "from_version": current["version"],
                 "to_version": version,
                 "status": "failed",
-                "message": f"Не удалось откатить промпт '{prompt_name}' к версии {version}.",
+                **error_contract("internal_error", msg),
             }
             if json_output:
                 _output_json(result)

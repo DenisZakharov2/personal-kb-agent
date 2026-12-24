@@ -18,15 +18,28 @@ from mcp.types import CallToolResult, TextContent
 from kb_agent.agents.mcp.registry import ToolSpec
 
 
-def _error_result(code: str, message: str) -> CallToolResult:
-    """Единая модель ошибки: structuredContent + isError=True (P2-12)."""
+def _error_result(
+    code: str,
+    message: str,
+    *,
+    retryable: bool | None = None,
+    hint: str | None = None,
+) -> CallToolResult:
+    """Единая модель ошибки: structuredContent + isError=True (P2-12, v0.7.6).
+
+    В structuredContent возвращаются поля контракта ``error_code``,
+    ``message``, ``retryable``, ``hint`` и legacy-алиас ``code``.
+    """
     from mcp.types import TextContent as _TextContent
 
     from kb_agent.agents.mcp.tools_search import ErrorOutput
+    from kb_agent.utils.errors import error_contract
 
+    contract = error_contract(code, message, retryable=retryable, hint=hint)
+    payload = ErrorOutput(code=code, **contract).model_dump()
     return CallToolResult(
         content=[_TextContent(type="text", text=message)],
-        structuredContent=ErrorOutput(code=code, message=message).model_dump(),
+        structuredContent=payload,
         isError=True,
     )
 

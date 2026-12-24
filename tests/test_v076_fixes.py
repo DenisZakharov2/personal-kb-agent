@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import threading
 from types import SimpleNamespace
 
+from typer.testing import CliRunner
+
+from kb_agent.cli.main import app
+from kb_agent.cli.output import error_payload
 from kb_agent.core.runtime_services import RuntimeServices
 from kb_agent.core.search import SearchEngine, SearchResult
+from kb_agent.utils.errors import error_contract
 
 
 class TestRuntimeServices:
@@ -184,3 +191,75 @@ class TestRuntimeServices:
 
         assert len(engine_creations) == 1
         assert len(reranker_creations) == 1
+
+
+class TestUnifiedErrorContract:
+    """Единый контракт ошибок error_code/retryable/hint в MCP и CLI."""
+
+    def test_contract_defaults_and_overrides(self) -> None:
+        retryable = error_contract("rate_limited", "slow down")
+        assert retryable == {
+            "error_code": "rate_limited",
+            "message": "slow down",
+            "retryable": True,
+            "hint": retryable["hint"],
+        }
+        assert retryable["hint"]
+
+        fixed = error_contract("invalid_argument", "bad arg")
+        assert fixed["retryable"] is False
+        assert fixed["hint"]
+
+        custom = error_contract("invalid_argument", "bad arg", retryable=True, hint="custom hint")
+        assert custom["retryable"] is True
+        assert custom["hint"] == "custom hint"
+
+    def test_mcp_error_result_contains_contract_and_legacy_code(self) -> None:
+        from kb_agent.agents.mcp.helpers import _error_result
+
+        result = _error_result("invalid_argument", "bad")
+        payload = result.structuredContent
+        assert result.isError is True
+        assert payload["code"] == "invalid_argument"
+        assert payload["error_code"] == "invalid_argument"
+        assert payload["message"] == "bad"
+        assert payload["retryable"] is False
+        assert payload["hint"]
+
+        limited = _error_result("rate_limited", "wait")
+        assert limited.structuredContent["error_code"] == "rate_limited"
+        assert limited.structuredContent["retryable"] is True
+
+    def test_mcp_call_tool_error_has_full_contract(self) -> None:
+        from kb_agent.agents.mcp.server import handle_call_tool
+
+        result = asyncio.run(handle_call_tool("nonexistent_tool_v076", {}))
+        payload = result.structuredContent
+        assert result.isError is True
+        assert payload["code"] == "unknown_tool"
+        assert payload["error_code"] == "unknown_tool"
+        assert payload["retryable"] is False
+        assert payload["hint"]
+
+    def test_cli_error_payload_keeps_legacy_error_field(self) -> None:
+        payload = error_payload("not_found", "нет объекта", source_id="s1")
+        assert payload["error"] == "нет объекта"
+        assert payload["error_code"] == "not_found"
+        assert payload["message"] == "нет объекта"
+        assert payload["retryable"] is False
+        assert payload["hint"]
+        assert payload["source_id"] == "s1"
+
+    def test_cli_json_error_includes_contract(self) -> None:
+        runner = CliRunner()
+        result = runner.invoke(
+            app,
+            ["self-improve", "list", "--status", "bogus", "--json"],
+            prog_name="kb-agent",
+        )
+        assert result.exit_code == 1, result.output
+        data = json.loads(result.output)
+        assert data["error_code"] == "invalid_argument"
+        assert data["retryable"] is False
+        assert data["hint"]
+        assert data["error"] == data["message"]

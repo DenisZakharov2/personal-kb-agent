@@ -14,6 +14,7 @@ from pathlib import Path
 
 import typer
 
+from kb_agent.cli.output import error_payload
 from kb_agent.cli.output import output_json as _output_json
 from kb_agent.config import load_config
 from kb_agent.core.contradictions import ContradictionDetector
@@ -61,7 +62,11 @@ def export_graph_command(
 ) -> None:
     """Экспортировать граф знаний (заметки, связи, сущности) в файл."""
     if output_format not in ("json", "obsidian"):
-        typer.echo(f"Ошибка: неизвестный формат {output_format!r} (json|obsidian)")
+        msg = f"Ошибка: неизвестный формат {output_format!r} (json|obsidian)"
+        if json_output:
+            _output_json(error_payload("invalid_argument", msg))
+        else:
+            typer.echo(msg)
         raise typer.Exit(code=2)
     config = load_config()
     state = StateManager(config.db_file)

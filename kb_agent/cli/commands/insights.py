@@ -11,6 +11,7 @@ from __future__ import annotations
 import typer
 
 from kb_agent.cli.commands.ask import insights_command as _passive_insights_command
+from kb_agent.cli.output import error_payload
 from kb_agent.cli.output import output_json as _output_json
 from kb_agent.config import load_config
 from kb_agent.storage.proactive import (
@@ -151,7 +152,10 @@ def insights_config(
                     onboarding_completed=True,
                 )
             except ValueError as exc:
-                typer.echo(f"Ошибка валидации: {exc}", err=True)
+                if json_output:
+                    _output_json(error_payload("invalid_argument", str(exc)))
+                else:
+                    typer.echo(f"Ошибка валидации: {exc}", err=True)
                 raise typer.Exit(code=1) from exc
 
         payload = {
@@ -425,7 +429,10 @@ def insights_ack(
                 user_note=note,
             )
         except (KeyError, ValueError) as exc:
-            typer.echo(f"Ошибка: {exc}", err=True)
+            if json_output:
+                _output_json(error_payload("invalid_argument", str(exc)))
+            else:
+                typer.echo(f"Ошибка: {exc}", err=True)
             raise typer.Exit(code=1) from exc
 
         if json_output:

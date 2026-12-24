@@ -20,12 +20,14 @@ from typing import Any
 import typer
 import yaml
 
+from kb_agent.cli.output import error_payload
 from kb_agent.cli.output import output_json as _output_json
 from kb_agent.config import load_config
 from kb_agent.processing.pipeline import Pipeline, run_digest
 from kb_agent.sources.registry import SourceRegistry
 from kb_agent.storage.state import StateManager
 from kb_agent.storage.vault import VaultManager
+from kb_agent.utils.errors import error_contract
 from kb_agent.utils.logger import setup_logger
 
 app = typer.Typer(help="Конвейер наполнения базы знаний")
@@ -56,7 +58,7 @@ def process_run(
         # Критическая ошибка конфигурации — exit code 2.
         logger.exception("Критическая ошибка конфигурации")
         if json_output:
-            _output_json({"error": str(exc), "ok": False})
+            _output_json(error_payload("config_error", str(exc), ok=False))
         else:
             typer.echo(f"✗ Критическая ошибка конфигурации: {exc}", err=True)
         raise typer.Exit(code=2)
@@ -261,7 +263,7 @@ def process_reindex(
         logger.exception("Ошибка reindex")
         state.close()
         if json_output:
-            _output_json({"error": str(exc), "indexed": 0})
+            _output_json(error_payload("internal_error", str(exc), indexed=0))
         else:
             typer.echo(f"✗ Ошибка reindex: {exc}")
         raise typer.Exit(code=1)
@@ -458,7 +460,7 @@ def process_doctor(
         logger.exception("Ошибка doctor")
         state.close()
         if json_output:
-            _output_json({"error": str(exc), "issues": [], "count": 0})
+            _output_json(error_payload("internal_error", str(exc), issues=[], count=0))
         else:
             typer.echo(f"✗ Ошибка doctor: {exc}")
         raise typer.Exit(code=1)
@@ -503,6 +505,8 @@ def process_retry(
             "retried": retried,
             "state": "new" if retried else None,
         }
+        if not retried:
+            result.update(error_contract("not_found", f"Элемент очереди {queue_id} не найден."))
         if json_output:
             _output_json(result)
             if not retried:
@@ -519,7 +523,9 @@ def process_retry(
         logger.exception("Ошибка retry")
         state.close()
         if json_output:
-            _output_json({"error": str(exc), "retried": False, "queue_id": queue_id})
+            _output_json(
+                error_payload("internal_error", str(exc), retried=False, queue_id=queue_id)
+            )
         else:
             typer.echo(f"✗ Ошибка retry: {exc}")
         raise typer.Exit(code=1)
@@ -560,7 +566,7 @@ def process_skipped(
         if state not in allowed:
             msg = f"Недопустимое состояние '{state}'. Разрешены: {', '.join(allowed)}"
             if json_output:
-                _output_json({"error": msg, "items": []})
+                _output_json(error_payload("invalid_argument", msg, items=[]))
             else:
                 typer.echo(f"✗ {msg}", err=True)
             raise typer.Exit(code=1)
@@ -586,7 +592,7 @@ def process_skipped(
         except Exception:
             logger.exception("Ошибка при закрытии БД")
         if json_output:
-            _output_json({"error": str(exc), "items": []})
+            _output_json(error_payload("internal_error", str(exc), items=[]))
         else:
             typer.echo(f"✗ Ошибка просмотра очереди: {exc}")
         raise typer.Exit(code=1)
@@ -788,7 +794,7 @@ def process_reconcile(
         logger.exception("Ошибка reconcile")
         state.close()
         if json_output:
-            _output_json({"error": "ошибка reconcile", "issues": [], "fixed": []})
+            _output_json(error_payload("internal_error", "ошибка reconcile", issues=[], fixed=[]))
         else:
             typer.echo("✗ Ошибка reconcile")
         raise typer.Exit(code=1)
@@ -858,7 +864,7 @@ def process_backup(
         except Exception:
             logger.exception("Ошибка при закрытии БД")
         if json_output:
-            _output_json({"error": str(exc), "archive": None})
+            _output_json(error_payload("internal_error", str(exc), archive=None))
         else:
             typer.echo(f"✗ Ошибка backup: {exc}")
         raise typer.Exit(code=1)

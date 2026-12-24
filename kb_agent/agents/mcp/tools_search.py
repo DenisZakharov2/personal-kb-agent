@@ -228,10 +228,13 @@ class MetricsOutput(BaseModel):
 
 
 class ErrorOutput(BaseModel):
-    """Единая модель ошибки MCP."""
+    """Единая модель ошибки MCP (v0.7.6: error_code/retryable/hint + legacy code)."""
 
-    code: str = Field(description="Код ошибки")
+    code: str = Field(description="Код ошибки (legacy alias error_code)")
+    error_code: str = Field(description="Машиночитаемый код ошибки")
     message: str = Field(description="Описание ошибки")
+    retryable: bool = Field(default=False, description="Можно ли повторить запрос")
+    hint: str = Field(default="", description="Что сделать для исправления ошибки")
 
 
 _SCHEMA_OUTPUT = SearchOutput.model_json_schema()
@@ -624,7 +627,7 @@ def kb_semantic_search_handler(_ctx: Any, args: SemanticSearchInput) -> Any:
     )
     if not semantic_engine.is_available():
         return _error_result(
-            "internal_error",
+            "unavailable",
             "sentence-transformers is not installed. Install it: pip install sentence-transformers",
         )
     try:
@@ -697,7 +700,7 @@ def kb_hybrid_search_handler(_ctx: Any, args: HybridSearchInput) -> Any:
     )
     if not hybrid_engine.is_available():
         return _error_result(
-            "internal_error",
+            "unavailable",
             "sentence-transformers is not installed. Install it: pip install sentence-transformers",
         )
     try:
