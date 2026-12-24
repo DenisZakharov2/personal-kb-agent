@@ -185,3 +185,32 @@ class TestProactiveInsightsPackage:
         assert callable(budget.passes_prefilter)
         assert callable(synthesizer.synthesize)
         assert callable(synthesizer.novelty_check)
+
+
+class TestProactiveStoragePackage:
+    """Декомпозиция storage/proactive.py на пакет (v0.8.0)."""
+
+    def test_package_layout_and_facade_exports(self) -> None:
+        from kb_agent.storage import proactive
+        from kb_agent.storage.proactive import (
+            VALID_PRESETS,
+            ProactiveRepository,
+            build_project_embedding_text,
+            constants,
+            effective_cooldown_days,
+            insights,
+            projects,
+            repository,
+            settings,
+        )
+
+        assert proactive.ProactiveRepository is ProactiveRepository
+        assert repository.ProactiveRepository is ProactiveRepository
+        assert issubclass(ProactiveRepository, settings.ProactiveSettingsMixin)
+        assert issubclass(ProactiveRepository, projects.ProactiveProjectsMixin)
+        assert issubclass(ProactiveRepository, insights.ProactiveInsightsMixin)
+        assert VALID_PRESETS == constants.VALID_PRESETS
+        assert callable(build_project_embedding_text)
+        assert callable(effective_cooldown_days)
+        for method in ("get_settings", "configure_settings", "upsert_project", "get_insight"):
+            assert hasattr(ProactiveRepository, method)
