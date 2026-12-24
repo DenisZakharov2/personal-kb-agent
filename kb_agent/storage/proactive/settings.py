@@ -150,7 +150,7 @@ class ProactiveSettingsMixin(ProactiveRepoBase):
         )
         now = _utc_now_iso()
 
-        with self._db.transaction() as tx, self._db.savepoint("sp_proactive_settings"):
+        with self._db.transaction() as tx:
             tx.execute(
                 """
                     UPDATE proactive_settings

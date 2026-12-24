@@ -148,7 +148,7 @@ class LLMSummarizeMixin(LLMClientBase):
                     "Не придумывайте фактов, которых нет в тексте. "
                     "Если информации мало — честно укажите это в контенте."
                 )
-        elif topics_hint and ", ".join(topics) not in system_prompt:
+        if topics_hint and ", ".join(topics) not in system_prompt:
             system_prompt = f"{system_prompt.rstrip()}{topics_hint}"
         language_hint = (
             f"\nЯзык исходного текста: {detected_language}. "

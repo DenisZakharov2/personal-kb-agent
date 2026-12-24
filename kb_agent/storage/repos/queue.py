@@ -188,11 +188,8 @@ class QueueRepository:
         lease_seconds: int = 300,
     ) -> dict[str, Any] | None:
         """Автоматически захватывает задание для обработки (BEGIN IMMEDIATE)."""
-        conn = self.db.connect()
         now = datetime.now(timezone.utc).isoformat()
-
-        conn.execute("BEGIN IMMEDIATE")
-        try:
+        with self.db.transaction() as conn:
             row = conn.execute(
                 """
                 SELECT * FROM raw_queue
@@ -216,7 +213,6 @@ class QueueRepository:
             ).fetchone()
 
             if row is None:
-                conn.rollback()
                 return None
 
             queue_id = row["id"]
@@ -235,16 +231,12 @@ class QueueRepository:
                 """,
                 (now, lease_expires, queue_id),
             )
-            conn.commit()
             claimed = dict(row)
             claimed["state"] = "processing"
             claimed["attempts"] = int(claimed.get("attempts") or 0) + 1
             claimed["processing_started_at"] = now
             claimed["lease_expires_at"] = lease_expires
             return claimed
-        except Exception:
-            conn.rollback()
-            raise
 
     # --------------------------------------------------------------- release
     def release_lease(self, queue_id: int) -> None:

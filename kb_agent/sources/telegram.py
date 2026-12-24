@@ -63,7 +63,9 @@ def _fetch_channel_html(url: str, channel: str, *, attempts: int = 3) -> str:
         try:
             raw_bytes, _final_url, encoding = safe_fetch_bytes(url, timeout=20.0, headers=HEADERS)
             return raw_bytes.decode(encoding or "utf-8", errors="replace")
-        except (UnsafeURLError, Exception) as exc:  # noqa: BLE001
+        except UnsafeURLError:
+            raise
+        except Exception as exc:  # noqa: BLE001
             last_error = str(exc)
             if attempt + 1 < attempts:
                 delay = 0.5 * (2**attempt) + random.uniform(0, 0.5)
@@ -139,8 +141,15 @@ def _fetch_via_telethon_sync(channel: str, limit: int) -> list[dict] | None:
         return None
 
 
+_TG_CHANNEL_RE = re.compile(r"^[A-Za-z0-9_]{4,64}$")
+
+
 def fetch_channel_posts(channel: str, limit: int) -> list[dict]:
     """Скачивает посты из публичного канала t.me/s/<channel>."""
+    clean_channel = channel.strip().lstrip("@")
+    if not _TG_CHANNEL_RE.match(clean_channel):
+        raise ValueError(f"Некорректное имя Telegram-канала: {channel!r}")
+    channel = clean_channel
     url = f"https://t.me/s/{channel}"
     try:
         html = _fetch_channel_html(url, channel)
@@ -179,9 +188,9 @@ def fetch_channel_posts(channel: str, limit: int) -> list[dict]:
         if not message_id:
             data_post_attr = msg.get("data-post", "")
             data_post = data_post_attr if isinstance(data_post_attr, str) else ""
-            parts = data_post.split()
-            if len(parts) == 2:
-                message_id = parts[1]
+            parts = data_post.split("/")
+            if len(parts) == 2 and parts[1].strip():
+                message_id = parts[1].strip()
         if not message_id:
             continue
 

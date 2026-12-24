@@ -169,7 +169,14 @@ def kb_context_pack_handler(_ctx: Any, args: ContextPackInput) -> Any:
         if seen_notes.get(nid, 0) >= 2:
             continue
         text = hit.get("best_chunk_text") or hit.get("text") or hit.get("content", "")
-        if any(_jaccard_overlap(text, c.get("text", "")) > 0.75 for c in selected_chunks):
+        if any(
+            _jaccard_overlap(
+                text,
+                c.get("best_chunk_text") or c.get("text") or c.get("content", ""),
+            )
+            > 0.75
+            for c in selected_chunks
+        ):
             continue
         seen_notes[nid] = seen_notes.get(nid, 0) + 1
         selected_chunks.append(hit)
@@ -179,14 +186,15 @@ def kb_context_pack_handler(_ctx: Any, args: ContextPackInput) -> Any:
     # Формируем блок заметок с реальными сущностями из графа.
     notes_section: list[dict[str, Any]] = []
     for hit in selected_chunks:
-        if tokens_used >= budget_notes:
-            truncated = True
-            break
         note_id = str(hit.get("note_id") or "")
         title = hit.get("title") or "Без названия"
-        text = hit.get("text") or hit.get("content") or ""
+        text = hit.get("best_chunk_text") or hit.get("text") or hit.get("content") or ""
         wrapped = _wrap_untrusted_note(text, note_id, title)
-        tokens_used += _estimate_tokens(wrapped)
+        note_tokens = _estimate_tokens(wrapped)
+        if notes_section and tokens_used + note_tokens > budget_notes:
+            truncated = True
+            break
+        tokens_used += note_tokens
         # Реальные сущности из графа заметки.
         try:
             entities = [e["name"] for e in state.get_note_facts(note_id).get("entities", [])]

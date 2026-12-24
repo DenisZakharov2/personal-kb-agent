@@ -121,8 +121,16 @@ class VaultManager:
         if not file_path:
             return None
         path = Path(file_path)
-        if path.exists() and path.is_file():
-            return path
+        try:
+            resolved = path.resolve(strict=True)
+            vault_root = self.vault_path.resolve()
+        except OSError:
+            return None
+        if not resolved.is_relative_to(vault_root):
+            logger.warning("Заблокирован выход за пределы vault в _find_note_file_by_state: %s", file_path)
+            return None
+        if resolved.is_file():
+            return resolved
         return None
 
     def find_note_file(self, note_id: str) -> Path | None:
@@ -343,8 +351,14 @@ class VaultManager:
                 )
                 if conn is None:
                     c.commit()
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("Не удалось обновить file_path в БД после archive_note: %s", exc)
+            except Exception as exc:
+                logger.error("Ошибка БД после archive_note, откатываю перемещение %s: %s", target, exc)
+                try:
+                    self._rewrite_frontmatter(target, archived=False)
+                    os.replace(target, path)
+                except OSError:
+                    logger.exception("Не удалось откатить перемещение %s -> %s", target, path)
+                raise
         logger.info("Заметка archived: %s -> %s", path, target)
         return target
 
@@ -457,8 +471,14 @@ class VaultManager:
                     )
                     if conn is None:
                         c.commit()
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning("Не удалось обновить file_path в БД после restore_note: %s", exc)
+                except Exception as exc:
+                    logger.error("Ошибка БД после restore_note, откатываю перемещение %s: %s", target, exc)
+                    try:
+                        self._rewrite_frontmatter(target, archived=True)
+                        os.replace(target, path)
+                    except OSError:
+                        logger.exception("Не удалось откатить перемещение %s -> %s", target, path)
+                    raise
             logger.info("Заметка restored: %s -> %s", path, target)
             return target
         return path

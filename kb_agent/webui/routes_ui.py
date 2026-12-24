@@ -80,7 +80,6 @@ def index(request: Request, q: str = Query(default="")) -> Any:
     state_obj = _fresh_state(request)
     insights_badge = ""
     try:
-        state_obj.init_db()
         if q.strip():
             notes = state_obj.search(q, limit=20, include_private=False)
         else:
@@ -89,7 +88,9 @@ def index(request: Request, q: str = Query(default="")) -> Any:
             )
         p_settings = state_obj.proactive.get_settings()
         if p_settings["enabled"] and "webui" in p_settings["delivery_channels"]:
-            unread_cnt = len(state_obj.proactive.list_unread_insights(limit=20))
+            unread_cnt = len(
+                state_obj.proactive.list_unread_insights(limit=20, include_private=False)
+            )
             insights_badge = f' · <a href="/insights"><strong>Инсайты ({unread_cnt})</strong></a>'
     finally:
         state_obj.close()

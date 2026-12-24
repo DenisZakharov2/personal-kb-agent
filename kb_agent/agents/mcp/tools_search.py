@@ -275,19 +275,6 @@ def kb_search_handler(_ctx: Any, args: SearchInput) -> Any:
     search_items: list[SearchItem] = []
     has_more = len(response.results) > limit
     for r in response.results[:limit]:
-        prov_parts = []
-        if r.source_id:
-            prov_parts.append(f"источник={r.source_id}")
-        if r.external_id:
-            prov_parts.append(f"external_id={r.external_id}")
-        if r.canonical_url:
-            prov_parts.append(f"url={r.canonical_url}")
-        if r.file_path:
-            prov_parts.append(f"путь={r.file_path}")
-        if r.revision is not None:
-            prov_parts.append(f"rev={r.revision}")
-        if r.content_hash:
-            prov_parts.append(f"hash={r.content_hash[:12]}")
         untrusted = bool(r.canonical_url)
         search_items.append(
             SearchItem(
@@ -350,10 +337,14 @@ def kb_search_handler(_ctx: Any, args: SearchInput) -> Any:
         )
         snippet = " ".join((search_item.snippet or "").split())[:300]
         if snippet:
-            lines.append(f"  > {snippet}")
+            lines.append(
+                _wrap_untrusted_note(snippet, search_item.note_id, search_item.title)
+            )
         preview = (search_item.content_preview or "").strip()
         if preview:
-            lines.append(f"  Содержимое: {preview}")
+            lines.append(
+                _wrap_untrusted_note(preview, search_item.note_id, search_item.title)
+            )
     result_text = "\n".join(lines) if lines else "В базе недостаточно данных по вашему запросу."
     return [TextContent(type="text", text=result_text)], search_output.model_dump()
 
@@ -376,6 +367,12 @@ def kb_get_note_handler(_ctx: Any, args: NoteInput) -> Any:
         return _error_result(
             "forbidden",
             f"Note {note_id} is marked private (forbidden for external agents via MCP).",
+        )
+    excluded_fn = _llm.is_source_excluded if hasattr(_llm, "is_source_excluded") else None
+    if excluded_fn is not None and excluded_fn(note.get("source_id")):
+        return _error_result(
+            "forbidden",
+            f"Note {note_id} belongs to a redacted source (forbidden via KB_REDACT_SOURCES).",
         )
 
     note_output = NoteOutput(

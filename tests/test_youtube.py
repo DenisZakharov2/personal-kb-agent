@@ -230,7 +230,7 @@ class TestYouTubePublishedAt:
             ("yt_vid001",),
         ).fetchone()
         assert row is not None
-        assert row["published_at"] == "20260105"
+        assert row["published_at"] == "2026-01-05"
 
 
 class TestYouTubeBinaryCheck:

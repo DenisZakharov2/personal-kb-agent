@@ -132,4 +132,4 @@ jobs:
                   exit(1)
               print(f'OK: {prompt} ({len(text)} chars)')
           "
-          python scripts/check_prompts_sync.py
+

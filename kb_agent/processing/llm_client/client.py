@@ -70,6 +70,7 @@ class LLMClient(
         self.local_processing_mode = bool(getattr(config, "local_processing_mode", False))
         self.redactor = Redactor.from_config(config)
         self.is_local = is_local_provider(self.provider, self.base_url)
+        self.auto_ollama_active = False
 
         # Local-only by default (P3): без API-ключа пробуем локальный Ollama;
         # отключается KB_DISABLE_AUTO_OLLAMA=1. Локальные провайдеры ключа не требуют.
@@ -89,6 +90,7 @@ class LLMClient(
                     self.base_url = local_base_url + "/v1"
                     self.model = local_model
                     self.is_local = True
+                    self.auto_ollama_active = True
                 else:
                     logger.warning("API ключ LLM не задан (KB_OPENAI_API_KEY)")
             else:

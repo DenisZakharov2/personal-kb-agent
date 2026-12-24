@@ -19,10 +19,18 @@ def _normalize_ollama_base_url(base_url: str) -> str:
 
 
 def _is_loopback_hostname(hostname: str | None) -> bool:
-    """True, если хост — loopback (127.0.0.1, localhost, ::1)."""
+    """True, если хост — loopback (127.0.0.0/8, localhost, ::1)."""
+    import ipaddress
+
     if not hostname:
         return False
-    return hostname in ("127.0.0.1", "localhost", "::1")
+    cleaned = hostname.strip().lower().rstrip(".")
+    if cleaned in ("localhost", "localhost.localdomain"):
+        return True
+    try:
+        return ipaddress.ip_address(cleaned).is_loopback
+    except ValueError:
+        return False
 
 
 def _probe_local_ollama_model() -> tuple[str | None, str | None]:

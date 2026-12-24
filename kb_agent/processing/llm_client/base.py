@@ -63,6 +63,9 @@ class LLMClientBase:
     def _llm_judge_allows(self, text: str) -> bool:
         raise NotImplementedError
 
+    def _is_in_judge_call(self) -> bool:
+        return bool(getattr(self, "_in_judge_call", False))
+
     def _circuit_remaining(self, now: float) -> float | None:
         raise NotImplementedError
 

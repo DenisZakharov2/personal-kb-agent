@@ -56,16 +56,16 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
     if arguments is None:
         arguments = {}
 
-    # 1. Rate limiting (P0 security).
+    # 1. Поиск инструмента в реестре (до rate limit, чтобы защитить от unknown-tool DoS).
+    spec = get_spec(name)
+    if spec is None:
+        return _error_result("unknown_tool", f"Unknown tool: {name}")
+
+    # 2. Rate limiting (P0 security).
     from kb_agent.agents.mcp.runtime import _limiter
 
     if not _limiter.allow(name):
         return _error_result("rate_limited", "Too many requests. Please retry later.")
-
-    # 2. Поиск инструмента в реестре.
-    spec = get_spec(name)
-    if spec is None:
-        return _error_result("unknown_tool", f"Unknown tool: {name}")
 
     # 3. Валидация аргументов через Pydantic-модель ввода.
     try:
@@ -134,7 +134,7 @@ async def _run_http(host: str, port: int) -> None:
 
     from mcp.server.streamable_http import StreamableHTTPServerTransport
 
-    token = os.environ.get("KB_MCP_TOKEN", "")
+    token = os.environ.get("KB_MCP_TOKEN", "").strip()
 
     # Инвариант безопасности: не-loopback без токена — запрет.
     is_loopback = is_loopback_host(host)
@@ -173,7 +173,18 @@ async def _run_http(host: str, port: int) -> None:
                 return
         await transport.handle_request(scope, receive, send)
 
+    from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+    allowed_hosts = ["127.0.0.1", "localhost", "::1"]
+    if host and host not in allowed_hosts and host not in ("0.0.0.0", "::"):
+        allowed_hosts.append(host)
+    extra_hosts = os.environ.get("KB_MCP_ALLOWED_HOSTS", "")
+    for h in (x.strip() for x in extra_hosts.split(",") if x.strip()):
+        if h not in allowed_hosts:
+            allowed_hosts.append(h)
+
     starlette_app = Starlette(routes=[Mount("/mcp", app=_asgi_mcp)])
+    starlette_app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
     config = uvicorn.Config(starlette_app, host=host, port=port, log_level="info")
     server = uvicorn.Server(config)
 
@@ -202,9 +213,11 @@ async def main(transport: str = "stdio", host: str = "127.0.0.1", port: int = 87
         host: Хост для HTTP-транспорта.
         port: Порт для HTTP-транспорта.
     """
-    # Регистрируем ресурсы и промпты (Трек C1, C2).
-    register_resources_handlers(app)
-    register_prompts_handlers(app)
+    # Регистрируем ресурсы и промпты идемпотентно (защита от повторного вызова main).
+    if not getattr(app, "_kb_handlers_registered", False):
+        register_resources_handlers(app)
+        register_prompts_handlers(app)
+        setattr(app, "_kb_handlers_registered", True)  # noqa: B010 — динамический флаг на объекте Starlette App
 
     if transport == "http":
         await _run_http(host, port)

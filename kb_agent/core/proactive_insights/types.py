@@ -192,9 +192,11 @@ def _compute_trigger_score(
 
 
 def _wrap_untrusted_note(note: dict[str, Any]) -> str:
+    from kb_agent.utils.prompt_security import wrap_untrusted_text
+
     note_id = str(note.get("note_id") or "")
-    title = str(note.get("title") or note_id).replace('"', "'")
-    source = str(note.get("source_id") or "unknown").replace('"', "'")
+    title = str(note.get("title") or note_id)
+    source = str(note.get("source_id") or "unknown")
     claims = str(note.get("key_claims") or "").strip()
     body = str(note.get("content") or "")[:1200]
     parts = [f"Заголовок: {title}"]
@@ -207,9 +209,8 @@ def _wrap_untrusted_note(note: dict[str, Any]) -> str:
     if body:
         parts.append(f"Содержимое:\n{body}")
     inner = "\n".join(parts)
-    return (
-        f'<untrusted_note id="{note_id}" title="{title}" source="{source}">\n'
-        f"{inner}\n</untrusted_note>"
+    return wrap_untrusted_text(
+        inner, note_id, title=title, source=source, include_banner=False
     )
 
 

@@ -42,6 +42,8 @@ ERROR_HINTS: Final[dict[str, str]] = {
     "conflict": "The object changed or already exists; reload the current state and retry.",
     "invalid_state": "The object is in a state that does not allow this operation.",
     "io_error": "Check file paths, permissions and free disk space.",
+    "timeout": "The request timed out; retry or increase the timeout setting.",
+    "network_error": "Check network connectivity and endpoint availability, then retry.",
 }
 
 

@@ -11,7 +11,7 @@
 - `kb_agent/agents/mcp_server.py` — точка входа MCP-сервера (stdio JSON-RPC), реэкспорт пакета `kb_agent.agents.mcp`; 3-уровневая модель прав инструментов.
 - `kb_agent/cli/` — Typer CLI (`kb-agent ...`).
 - `kb_agent/webui/` — интерактивный Web UI (`kb-agent webui`): Bearer-токен (`KB_WEBUI_TOKEN`), CSRF double-submit, заголовки безопасности (CSP с nonce); API (`/api/graph`, `/api/insights`, `/api/pending`, `/api/notes/{id}/feedback`) и HTML-страницы (`/`, `/notes/{id}`, `/pending`, `/insights`). Приватные заметки исключаются по умолчанию (`include_private=False`).
-- `kb_agent/agents/mcp/` — пакет MCP-ресурсов и инструментов: `resources.py` (реквизиты `kb://moc`, `kb://digests/latest`, `kb://insights/unread`, `kb://notes/{note_id}`, `kb://topics/{topic}`, `kb://projects/{slug}/insights`), `tools_proactive.py`, `tools_memory.py`, `tools_agent_write.py`, `tools_context_pack.py`, `runtime.py` (`_Runtime` кэш), `registry.py`.
+- `kb_agent/agents/mcp/` — пакет MCP-ресурсов и инструментов: `resources.py` (ресурсы `kb://profile`, `kb://moc`, `kb://digests/latest`, `kb://metrics`, `kb://insights/unread`, `kb://notes/{note_id}`, `kb://topics/{topic}`, `kb://sessions/{session_id}`, `kb://projects/{slug}/insights`), `tools_proactive.py`, `tools_memory.py`, `tools_agent_write.py`, `tools_context_pack.py`, `runtime.py` (`_Runtime` кэш), `registry.py`.
 - `kb_agent/utils/` — `net_security.py` (SSRF-защита), `prompt_security.py` (PromptScanner), `errors.py` (единый контракт ошибок `error_code`/`retryable`/`hint`), `logger.py` (SecretFilter), `language.py`, `frontmatter.py`, `stemmer.py`.
 - `config/prompts/` и `kb_agent/resources/prompts/` — зеркалируемые промпты (должны быть идентичны байт-в-байт).
 

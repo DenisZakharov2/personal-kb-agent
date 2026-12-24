@@ -76,7 +76,7 @@ class PullProactiveInsightsInput(BaseModel):
         description="Максимум возвращаемых непрочитанных инсайтов (1..10)",
     )
     mark_shown: bool = Field(
-        default=True,
+        default=False,
         description="Увеличивать счётчик показов shown_count (после 2 показов → shown)",
     )
 
@@ -140,27 +140,30 @@ def _get_env() -> tuple[AppConfig, StateManager, Any]:
 
 
 def _wrap_untrusted_insight_payload(insight: dict[str, Any]) -> dict[str, Any]:
-    """Оборачивает текстовые выдержки инсайта в <untrusted_note> для защиты от инъекций."""
+    """Оборачивает все LLM-генерируемые поля инсайта в <untrusted_note>."""
     from kb_agent.agents.mcp.helpers import _wrap_untrusted_note
 
-    iid = insight["insight_id"]
-    wrapped_stmt = _wrap_untrusted_note(
-        str(insight["statement"]),
-        str(iid),
-        str(insight["title"]),
-    )
+    iid = str(insight["insight_id"])
+    raw_title = str(insight.get("title") or "")
+    evidence = insight.get("evidence_notes") or []
     return {
-        "insight_id": iid,
+        "insight_id": insight["insight_id"],
         "project_slug": insight["project_slug"],
         "project_title": insight["project_title"],
         "trigger_type": insight["trigger_type"],
         "severity": insight["severity"],
         "utility_score": insight["utility_score"],
-        "title": insight["title"],
-        "statement": wrapped_stmt,
-        "project_impact": insight["project_impact"],
-        "recommended_action": insight["recommended_action"],
-        "evidence_notes": insight["evidence_notes"],
+        "title": _wrap_untrusted_note(raw_title, f"{iid}:title", raw_title),
+        "statement": _wrap_untrusted_note(str(insight["statement"]), iid, raw_title),
+        "project_impact": _wrap_untrusted_note(
+            str(insight.get("project_impact") or ""), f"{iid}:impact", raw_title
+        ),
+        "recommended_action": _wrap_untrusted_note(
+            str(insight.get("recommended_action") or ""), f"{iid}:action", raw_title
+        ),
+        "evidence_notes": [
+            _wrap_untrusted_note(str(ev), f"{iid}:evidence", raw_title) for ev in evidence
+        ],
         "shown_count": insight["shown_count"],
         "created_at": insight["created_at"],
     }

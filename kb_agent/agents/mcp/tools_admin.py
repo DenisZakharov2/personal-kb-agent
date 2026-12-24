@@ -127,17 +127,25 @@ def kb_add_source_handler(_ctx: Any, args: AddSourceInput) -> Any:
         except UnsafeURLError as exc:
             return _error_result("invalid_argument", str(exc))
     elif source_type == "local_files":
+        import os as _os
         from pathlib import Path as _Path
 
         resolved_local = _Path(channel).expanduser().resolve()
-        home_dir = _Path.home().resolve()
-        if not (
-            resolved_local.is_relative_to(home_dir)
-            or resolved_local.is_relative_to(config.data_dir.resolve())
-        ):
+        roots_env = _os.environ.get("KB_LOCAL_SOURCES_ROOT", "").strip()
+        if roots_env:
+            allowed_roots = [_Path(roots_env).expanduser().resolve()]
+        else:
+            allowed_roots = [_Path.home().resolve(), config.data_dir.resolve()]
+        if not any(resolved_local.is_relative_to(r) for r in allowed_roots):
             return _error_result(
                 "invalid_argument",
-                f"Локальный путь должен находиться внутри домашней директории или data_dir: {channel}",
+                f"Локальный путь вне разрешённой корневой директории: {channel}",
+            )
+        forbidden_parts = {".ssh", ".gnupg", ".aws", ".kube", ".env", ".config"}
+        if any(part in forbidden_parts for part in resolved_local.parts):
+            return _error_result(
+                "forbidden",
+                f"Доступ к чувствительной системной директории запрещён: {channel}",
             )
     elif source_type == "email" and any(ch in channel for ch in ("\r", "\n", "\x00")):
         return _error_result("invalid_argument", "Недопустимые символы в имени IMAP-папки")

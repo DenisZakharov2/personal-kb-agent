@@ -62,10 +62,10 @@ def create_app(
 
     auth_token = get_auth_token()
 
-    # Безопасность: TrustedHostMiddleware (учитывает host из run_webui) +
-    # Bearer-токен + заголовки.
-    add_trusted_host_middleware(app, host=host, allowed_hosts=allowed_hosts)
+    # Безопасность: в Starlette middleware оборачиваются в LIFO-порядке,
+    # поэтому TrustedHostMiddleware регистрируется ПОСЛЕДНИМ (внешний слой).
     add_security_middleware(app, auth_token)
+    add_trusted_host_middleware(app, host=host, allowed_hosts=allowed_hosts)
 
     # Подключаем маршруты.
     app.include_router(api_router)

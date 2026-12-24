@@ -178,6 +178,14 @@ class RuntimeServices:
             self._reranker_cache_key = None
         _close_quietly(llm)
         _close_quietly(embedding)
+        try:
+            from kb_agent.core import reranker as _reranker_mod
+
+            cache = getattr(_reranker_mod, "_MODEL_CACHE", None)
+            if isinstance(cache, dict):
+                cache.clear()
+        except Exception:
+            logger.warning("Не удалось очистить кэш _MODEL_CACHE reranker", exc_info=True)
 
 
 # Глобальный кэш уровня процесса.

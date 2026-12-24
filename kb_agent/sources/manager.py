@@ -79,6 +79,12 @@ class SourceManager:
             try:
                 stats = self._collect_one(source, limit)
                 result.by_source[source.id] = stats
+                if stats.get("error"):
+                    err_msg = str(stats["error"])
+                    logger.error("Источник %s вернул ошибку сбора: %s", source.id, err_msg)
+                    result.errors.append(f"{source.id}: {err_msg}")
+                    self.registry.touch(source.id, checked=True, updated=False)
+                    continue
                 result.total_new += stats.get("new", 0)
                 result.total_spam += stats.get("spam", 0)
                 result.total_skipped += stats.get("skipped", stats.get("existing", 0))
@@ -102,6 +108,10 @@ class SourceManager:
         if not source.enabled:
             raise ValueError(f"Источник выключен: {source_id}")
         return self._collect_one(source, limit)
+
+    def run_collection(self, limit: int | None = None) -> SourceCollectionResult:
+        """Синоним ``collect_all`` для обратной совместимости с тестами."""
+        return self.collect_all(limit=limit)
 
     def _collect_one(self, source: SourceConfig, limit: int) -> dict:
         """Опрашивает один источник в зависимости от типа."""

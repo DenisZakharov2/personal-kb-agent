@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import math
 import sqlite3
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from importlib import import_module
@@ -208,20 +209,23 @@ class ChunkVectorIndex:
     """Кэш снимка векторов чанков с инвалидацией по отпечатку БД."""
 
     def __init__(self) -> None:
+        self._lock = threading.RLock()
         self._signature: tuple[object, ...] | None = None
         self._snapshot: ChunkVectorSnapshot | None = None
 
     def get_snapshot(self, state: StateManager) -> ChunkVectorSnapshot:
-        conn = state.db.connect()
-        signature = _connection_signature(state, conn)
-        if self._snapshot is not None and self._signature == signature:
-            return self._snapshot
-        snapshot = _load_snapshot(conn, signature)
-        self._signature = signature
-        self._snapshot = snapshot
-        return snapshot
+        with self._lock:
+            conn = state.db.connect()
+            signature = _connection_signature(state, conn)
+            if self._snapshot is not None and self._signature == signature:
+                return self._snapshot
+            snapshot = _load_snapshot(conn, signature)
+            self._signature = signature
+            self._snapshot = snapshot
+            return snapshot
 
     def invalidate(self) -> None:
         """Сбрасывает кэш (например, после ручной переиндексации)."""
-        self._signature = None
-        self._snapshot = None
+        with self._lock:
+            self._signature = None
+            self._snapshot = None

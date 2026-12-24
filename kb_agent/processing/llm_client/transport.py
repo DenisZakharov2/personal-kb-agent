@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import random
+import threading
 import time
 from collections.abc import Iterator
 
@@ -22,24 +23,33 @@ _RETRYABLE_STATUS = {408, 409, 425, 429, 500, 502, 503, 504}
 class LLMTransportMixin(LLMClientBase):
     """Постоянный httpx.Client, circuit breaker, complete и complete_stream."""
 
+    def _get_client_lock(self) -> threading.Lock:
+        lock = getattr(self, "_client_lock", None)
+        if lock is None:
+            lock = threading.Lock()
+            self._client_lock = lock
+        return lock
+
     def _get_http_client(self) -> httpx.Client:
-        """Возвращает постоянный httpx.Client (keep-alive/TLS-сессии между вызовами)."""
-        if self._http_client is None:
-            self._http_client = httpx.Client(timeout=self.timeout, trust_env=False)
-        return self._http_client
+        """Возвращает постоянный httpx.Client (потокобезопасно)."""
+        with self._get_client_lock():
+            if self._http_client is None:
+                self._http_client = httpx.Client(timeout=self.timeout, trust_env=False)
+            return self._http_client
 
     def close(self) -> None:
-        """Закрывает постоянный HTTP-клиент."""
-        client = self._http_client
-        if client is not None:
+        """Закрывает постоянный HTTP-клиент (потокобезопасно)."""
+        with self._get_client_lock():
+            client = self._http_client
             self._http_client = None
+        if client is not None:
             client.close()
 
     def _headers(self) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}
-        # Локальные провайдеры (Ollama, local, custom) не требуют API-ключа:
-        # Authorization не посылаем, чтобы не отправлять «Bearer None».
-        if self.api_key:
+        # Локальные провайдеры (Ollama, local, custom на loopback) не должны
+        # получать внешний API-ключ в заголовке Authorization.
+        if self.api_key and not self.is_local:
             headers["Authorization"] = f"Bearer {self.api_key}"
         # OpenRouter рекомендует передавать источник запроса
         if self.provider == "openrouter":
@@ -149,7 +159,7 @@ class LLMTransportMixin(LLMClientBase):
         # LLM-as-judge (опционально): сообщения, помеченные сканером, второй
         # проверкой отдаём LLM-судье; BLOCK или сбой сканера (fail-closed) —
         # запрос не выполняется. В judge передаём уже отредактированный текст.
-        judge_active = self.llm_judge_enabled and not self._in_judge_call
+        judge_active = self.llm_judge_enabled and not self._is_in_judge_call()
         suspicious: list[str] = []
         try:
             prepared_messages = self._prepare_messages(messages)
@@ -365,7 +375,7 @@ class LLMTransportMixin(LLMClientBase):
         # LLM-as-judge: подозрительные пользовательские сообщения второй
         # проверкой отдаём LLM-судье; BLOCK или сбой сканера (fail-closed) —
         # поток не стартует. В judge передаём уже отредактированный текст.
-        judge_active = self.llm_judge_enabled and not self._in_judge_call
+        judge_active = self.llm_judge_enabled and not self._is_in_judge_call()
         suspicious: list[str] = []
         try:
             prepared_messages = self._prepare_messages(messages)
@@ -421,6 +431,7 @@ class LLMTransportMixin(LLMClientBase):
             "temperature": temperature,
             "max_tokens": max_tokens,
             "stream": True,
+            "stream_options": {"include_usage": True},
         }
         url = f"{self.base_url}/chat/completions"
         parts: list[str] = []

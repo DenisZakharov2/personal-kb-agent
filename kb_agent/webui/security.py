@@ -29,7 +29,8 @@ def get_auth_token() -> str:
 
 def is_loopback_host(host: str) -> bool:
     """Проверяет, является ли хост loopback."""
-    return host in ("127.0.0.1", "localhost", "::1", "[::1]")
+    cleaned = (host or "").strip().lower().rstrip(".")
+    return cleaned in ("127.0.0.1", "localhost", "::1", "[::1]")
 
 
 def _default_allowed_hosts() -> list[str]:
@@ -133,7 +134,7 @@ def add_security_middleware(app: Any, auth_token: str) -> Any:
         # Проверка Bearer-токена.
         error_response = check_bearer_token(request)
         if error_response is not None:
-            return error_response
+            return security_headers(request, error_response)
 
         response = await call_next(request)
         return security_headers(request, response)

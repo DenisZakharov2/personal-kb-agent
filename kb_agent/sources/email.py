@@ -85,7 +85,8 @@ def collect_email_source(
             "skipped": 0,
             "error": "Недопустимые управляющие символы в имени IMAP-папки",
         }
-    quoted_folder = f'"{folder.replace(chr(34), chr(92) + chr(34))}"' if " " in folder else folder
+    escaped_folder = folder.replace("\\", "\\\\").replace('"', '\\"')
+    quoted_folder = f'"{escaped_folder}"' if (" " in folder or '"' in folder or "\\" in folder) else folder
     factory = imap_factory or (lambda h: imaplib.IMAP4_SSL(h, timeout=30))
     new_count = 0
     skipped_count = 0

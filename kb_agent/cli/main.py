@@ -194,7 +194,10 @@ app.command(name="backup", help="Экспорт SQLite + vault в zip-архив
 # команда выносится на корень как `kb-agent import <путь>`.
 from kb_agent.cli.commands.import_cmd import import_command
 
-app.command(name="import", help=import_command.__doc__)(import_command)
+app.command(
+    name="import",
+    help="Импортировать заметки из локальных Markdown/TXT, Obsidian, Notion или Pocket",
+)(import_command)
 
 # Качество знаний и граф (P3, перенесены в тематические модули при Трек B4).
 from kb_agent.cli.commands.digest import digest_command, moc_command
@@ -277,6 +280,7 @@ def reindex_embeddings_command() -> None:
         )
     finally:
         state.close()
+        runtime_services.close()
 
 
 if __name__ == "__main__":
