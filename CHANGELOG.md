@@ -5,6 +5,19 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект следует [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.7.5] - 2026-12-24
+
+### Исправления P2/P3 из независимого аудита v0.7.3
+- **P2-1 (часть):** `vector_math.py` перенесён в `kb_agent/utils/` — устранена инверсия слоёв `storage -> core` (в `core/vector_math.py` оставлен шим совместимости).
+- **P2-2:** `SourceRegistry.load()` кэширует непустой реестр (с `force=True` для перезагрузки); `SourceConfig.extra` сохраняется в SQLite (миграция схемы v40).
+- **P2-3:** `semantic_search_chunks` — один запрос `WHERE note_id IN (...)` вместо N+1; постоянный `httpx.Client` (keep-alive) в `LLMClient` и `EmbeddingEngine`; `importlib.import_module` вместо `__import__`.
+- **P2-4:** async-роуты WebUI выносят SQLite-работу в `anyio.to_thread.run_sync`; CSRF проверяется до валидации параметров; `_form_or_json` возвращает 400 на битый JSON; path-сегменты экранируются через `quote(..., safe="")`; единая политика CSRF-cookie `samesite=lax`.
+- **P2-5:** миграция прерывается при сбое бэкапа (флаг `allow_without_backup` / `KB_ALLOW_MIGRATION_WITHOUT_BACKUP`); SQL-шаги выполняются атомарно через `BEGIN IMMEDIATE ... COMMIT`.
+- **P2-6:** `check_text_hygiene.py` ловит деванагари и смешанные слова вне inline-кода; исправлены 4 опечатки в `docs/architecture.md`.
+- **P2-7:** тесты конфига изолированы через `tmp_path`; тест yt-dlp проверяет реальный `_validate_youtube_url`; удалены дублирующий `quality.yml` и неиспользуемый `setuptools_scm`.
+- **P3:** circuit breaker `LLMClient` защищён `threading.Lock`; диагностические ошибки MCP переведены на английский; реальные каналы в примерах заменены на `example_tg_channel`/`example_channel`; `__import__` заменён на импорт.
+- **T1:** регрессионный сьют `tests/test_v075_p2_p3_fixes.py`.
+
 ## [0.7.4] - 2026-12-24
 
 ### Исправления P0/P1 из независимого аудита v0.7.3
