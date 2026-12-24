@@ -141,11 +141,13 @@ def _get_env() -> tuple[AppConfig, StateManager, Any]:
 
 def _wrap_untrusted_insight_payload(insight: dict[str, Any]) -> dict[str, Any]:
     """Оборачивает текстовые выдержки инсайта в <untrusted_note> для защиты от инъекций."""
+    from kb_agent.agents.mcp.helpers import _wrap_untrusted_note
+
     iid = insight["insight_id"]
-    wrapped_stmt = (
-        f'<untrusted_note id="{iid}" title="{insight["title"]}">\n'
-        f"{insight['statement']}\n"
-        "</untrusted_note>"
+    wrapped_stmt = _wrap_untrusted_note(
+        str(insight["statement"]),
+        str(iid),
+        str(insight["title"]),
     )
     return {
         "insight_id": iid,
