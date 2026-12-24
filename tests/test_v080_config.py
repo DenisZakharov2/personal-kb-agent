@@ -214,3 +214,47 @@ class TestProactiveStoragePackage:
         assert callable(effective_cooldown_days)
         for method in ("get_settings", "configure_settings", "upsert_project", "get_insight"):
             assert hasattr(ProactiveRepository, method)
+
+
+class TestLlmClientPackage:
+    """Декомпозиция processing/llm_client.py на пакет (v0.8.0)."""
+
+    def test_package_layout_and_facade_exports(self) -> None:
+        import kb_agent.processing.llm_client as llm_mod
+        from kb_agent.processing.llm_client import (
+            LLMClient,
+            LLMResponse,
+            SummaryData,
+            _extract_json_block,
+            _split_for_summarize,
+            client,
+            judge,
+            models,
+            ollama,
+            policy,
+            summarize,
+            transport,
+        )
+
+        assert llm_mod.LLMClient is LLMClient
+        assert client.LLMClient is LLMClient
+        assert models.LLMResponse is LLMResponse
+        assert models.SummaryData is SummaryData
+        assert callable(_extract_json_block)
+        assert callable(_split_for_summarize)
+        assert callable(ollama._probe_local_ollama_model)
+        # Patch-совместимость: tests патчат kb_agent.processing.llm_client.httpx.Client.
+        assert llm_mod.httpx is not None
+        assert issubclass(LLMClient, judge.LLMJudgeMixin)
+        assert issubclass(LLMClient, policy.LLMPolicyMixin)
+        assert issubclass(LLMClient, transport.LLMTransportMixin)
+        assert issubclass(LLMClient, summarize.LLMSummarizeMixin)
+        for method in (
+            "complete",
+            "complete_stream",
+            "summarize",
+            "summarize_structured",
+            "privacy_policy_error",
+            "close",
+        ):
+            assert hasattr(LLMClient, method)
